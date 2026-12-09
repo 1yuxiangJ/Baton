@@ -27,19 +27,32 @@ func FifoPath() string   { return filepath.Join(RunDir(), "jobserver.fifo") }
 func SocketPath() string { return filepath.Join(RunDir(), "baton.sock") }
 
 type Request struct {
-	Op  string `json:"op"`            // "stats" | "resize" | "attach" | "qos"
-	N   int    `json:"n,omitempty"`   // for resize
-	PID int    `json:"pid,omitempty"` // for attach
-	BG  bool   `json:"bg,omitempty"`  // for attach / qos
+	Op      string `json:"op"`                 // "stats" | "resize" | "attach" | "qos"
+	N       int    `json:"n,omitempty"`        // for resize
+	PID     int    `json:"pid,omitempty"`      // for attach
+	Cmd     string `json:"cmd,omitempty"`      // for attach
+	ForceFG bool   `json:"force_fg,omitempty"` // for attach: opt out of BG QoS
+	QoSMode string `json:"qos_mode,omitempty"` // for qos: "auto" | "bg" | "fg"
+}
+
+type ClientInfo struct {
+	PID       int       `json:"pid"`
+	Cmd       string    `json:"cmd"`
+	ForceFG   bool      `json:"force_fg,omitempty"`
+	BG        bool      `json:"bg"`
+	StartedAt time.Time `json:"started_at"`
 }
 
 type Response struct {
-	OK       bool             `json:"ok"`
-	Error    string           `json:"error,omitempty"`
-	Pool     jobserver.Stats  `json:"pool"`
-	Adaptive bool             `json:"adaptive"`
-	Clients  int              `json:"clients"`
-	Signals  *sysmon.Snapshot `json:"signals,omitempty"`
+	OK            bool             `json:"ok"`
+	Error         string           `json:"error,omitempty"`
+	Pool          jobserver.Stats  `json:"pool"`
+	Adaptive      bool             `json:"adaptive"`
+	QoSMode       string           `json:"qos_mode"`
+	QoSBG         bool             `json:"qos_bg"`
+	Clients       int              `json:"clients"`
+	ActiveClients []ClientInfo     `json:"active_clients,omitempty"`
+	Signals       *sysmon.Snapshot `json:"signals,omitempty"`
 }
 
 // Call sends one request to the daemon.

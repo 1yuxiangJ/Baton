@@ -39,14 +39,18 @@ func cmdExec(args []string) error {
 		return unix.Exec(path, argv, env)
 	}
 
-	resp, err := ipc.Call(ipc.Request{Op: "attach", PID: os.Getpid(), BG: !*fg}, 300*time.Millisecond)
+	tool := filepath.Base(argv[0])
+	label := strings.Join(argv, " ")
+	if len(label) > 80 {
+		label = label[:77] + "..."
+	}
+	resp, err := ipc.Call(ipc.Request{Op: "attach", PID: os.Getpid(), Cmd: label, ForceFG: *fg}, 300*time.Millisecond)
 	if err != nil {
 		// Fail open: a missing daemon must never break the user's build.
 		fmt.Fprintf(os.Stderr, "[baton] daemon unavailable (%v); running unmanaged\n", err)
 		return unix.Exec(path, argv, env)
 	}
 
-	tool := filepath.Base(argv[0])
 	if !*noStrip {
 		argv = stripJobs(tool, argv)
 	}
@@ -54,7 +58,7 @@ func cmdExec(args []string) error {
 	env = setEnv(env, "BATON_ACTIVE", "1")
 
 	if os.Getenv("BATON_VERBOSE") != "" {
-		fmt.Fprintf(os.Stderr, "[baton] exec %q bg=%v pool=%d in_use=%d\n", argv, !*fg, resp.Pool.Capacity, resp.Pool.InUse)
+		fmt.Fprintf(os.Stderr, "[baton] exec %q qos=%s(bg=%v) pool=%d in_use=%d\n", argv, resp.QoSMode, resp.QoSBG && !*fg, resp.Pool.Capacity, resp.Pool.InUse)
 	}
 	return unix.Exec(path, argv, env)
 }

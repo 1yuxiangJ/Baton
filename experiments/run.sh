@@ -25,7 +25,7 @@ say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
 start_daemon() {
   stop_daemon
-  "$BATON" daemon --quiet "$@" 2>"$WORK/daemon.log" &
+  "$BATON" daemon --quiet --qos bg "$@" 2>"$WORK/daemon.log" &
   DAEMON_PID=$!
   for _ in $(seq 50); do "$BATON" ctl stats >/dev/null 2>&1 && return 0; sleep 0.1; done
   echo "daemon failed to start"; cat "$WORK/daemon.log"; exit 1

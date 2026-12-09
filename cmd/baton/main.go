@@ -9,8 +9,8 @@ import (
 
 const usage = `baton - machine-wide build scheduler for parallel coding agents (PoC)
 
-  baton daemon [--tokens N | --adaptive --min N --max N]   run the global jobserver
-  baton ctl stats | resize N | qos bg|fg                   talk to the daemon
+  baton daemon [--tokens N | --adaptive] [--qos auto|bg|fg] run the global jobserver
+  baton ctl stats | resize N | qos auto|bg|fg              talk to the daemon
   baton exec [--fg] [--no-strip] -- <cmd> [args...]        run a build through the pool
   baton probe [--watch]                                    print macOS signals
   baton qos set --pid P (--bg|--fg)                        toggle E-core mode on a process tree
