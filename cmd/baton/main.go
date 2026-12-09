@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 )
 
+var version = "dev"
+
 const usage = `baton - machine-wide build scheduler for parallel coding agents
 
   baton daemon [--budget N | --adaptive] [--qos auto|bg|fg] run the global scheduler
@@ -20,6 +22,7 @@ const usage = `baton - machine-wide build scheduler for parallel coding agents
   baton probe [--watch]                                     print macOS system signals
   baton qos set --pid P (--bg|--fg)                         toggle E-core mode on a process tree
   baton qos-bench [--threads N] [--dur D]                   measure P/E placement + fg jitter
+  baton version                                             print version
 
   experiment helpers:
   baton burn --dur D [--threads N] [--log F --name X] [--bg]
@@ -68,6 +71,8 @@ func main() {
 		err = cmdBurn(args)
 	case "analyze":
 		err = cmdAnalyze(args)
+	case "version", "-v", "--version":
+		fmt.Printf("baton %s\n", version)
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 	default:
