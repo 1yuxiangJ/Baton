@@ -5,7 +5,7 @@
 <p><strong>给并行 Coding Agent 用的 macOS（Apple Silicon）本机构建调度器</strong></p>
 
 <p>
-  <a href="https://github.com/1yuxiangJ/Baton/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/1yuxiangJ/Baton/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+  <a href="https://github.com/1yuxiangJ/Baton/actions/workflows/ci.yml"><img src="https://github.com/1yuxiangJ/Baton/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="macOS Apple Silicon">
   <img src="https://img.shields.io/badge/Go-1.26+-0071E3?style=flat-square&logo=go&logoColor=white" alt="Go 1.26+">
   <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT License">
