@@ -67,15 +67,15 @@ PATH shim 通过 `unix.Exec` 原地替换，不残留父进程；daemon 用 `kqu
 ## 快速开始
 
 > [!TIP]
-> 依赖 `macOS (Apple Silicon)` 与 `Go 1.26+`。如需 `make` / `ninja` 接入 FIFO 池，建议安装 `brew install make ninja`（GNU Make ≥ 4.4、Ninja ≥ 1.13）。
+> 仅需 `macOS (Apple Silicon)`（Homebrew 安装无需 Go 环境）。如需 `make` / `ninja` 接入 FIFO 池，建议同时装 `brew install make ninja`（GNU Make ≥ 4.4、Ninja ≥ 1.13）。
 
 ```bash
-# 1. 安装
-go install github.com/1yuxiangJ/Baton/cmd/baton@latest
+# 1. 安装（推荐 Homebrew，也支持 go install github.com/1yuxiangJ/Baton/cmd/baton@latest）
+brew install 1yuxiangJ/tap/baton
 
-# 2. 启动调度进程（二选一：前台运行，或装进用户级 launchd 开机自启）
-baton daemon --adaptive
-baton service install           # 推荐：后台托管，日志在 ~/Library/Logs/baton.log
+# 2. 启动调度进程（二选一：后台托管，或前台运行）
+baton service install           # 推荐：用户级 launchd，日志在 ~/Library/Logs/baton.log
+baton daemon --adaptive         # 或前台运行
 
 # 3. 无感接入所有终端与 Agent（写入 ~/.zshrc）
 eval "$(baton init zsh)"
@@ -134,6 +134,7 @@ baton qos-bench                 # 复现 P/E 核隔离与前台延迟基准测�
 ```bash
 baton service uninstall         # 如果装了后台服务
 baton shim uninstall
+brew uninstall baton            # 如果通过 Homebrew 安装
 # 再删掉 ~/.zshrc 里的 `eval "$(baton init zsh)"` 即可彻底还原
 ```
 
