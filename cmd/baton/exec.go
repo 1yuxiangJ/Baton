@@ -16,6 +16,7 @@ import (
 
 	"github.com/1yuxiangJ/Baton/internal/adapter"
 	"github.com/1yuxiangJ/Baton/internal/ipc"
+	"github.com/1yuxiangJ/Baton/internal/shim"
 )
 
 // cmdExec is the core of the shim: classify the build command, acquire
@@ -35,9 +36,14 @@ func cmdExec(args []string) error {
 }
 
 func runManaged(argv []string, forceFG, noStrip bool, waitTimeout time.Duration) error {
-	path, err := exec.LookPath(argv[0])
+	selfExec, _ := os.Executable()
+	path, err := shim.ResolveReal(argv[0], shim.DefaultDir(), os.Getenv("PATH"), selfExec)
 	if err != nil {
-		return err
+		// Fall back to standard LookPath for explicit relative/absolute paths.
+		path, err = exec.LookPath(argv[0])
+		if err != nil {
+			return err
+		}
 	}
 	env := os.Environ()
 
