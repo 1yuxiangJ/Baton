@@ -1,0 +1,4 @@
+/bin/
+/experiments/fixtures/cargo/
+/experiments/fixtures/ninja/
+.DS_Store
