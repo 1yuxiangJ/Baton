@@ -1,60 +1,83 @@
 <div align="center">
 
-# Baton
+<h1>Baton</h1>
 
-**给并行 Coding Agent 用的 macOS（Apple Silicon）本机构建调度器**
+<p><strong>给并行 Coding Agent 用的 macOS（Apple Silicon）本机构建调度器</strong></p>
 
-[![macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-111827?logo=apple&logoColor=white)](#实测数据)
-[![Go 1.26+](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)](#快速开始)
-[![License: MIT](https://img.shields.io/badge/License-MIT-34D399.svg)](LICENSE)
+<p>
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="macOS Apple Silicon">
+  <img src="https://img.shields.io/badge/Go-1.26+-0071E3?style=flat-square&logo=go&logoColor=white" alt="Go 1.26+">
+  <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT License">
+</p>
+
+<p>同时开 4～8 个 Agent（Claude Code / Codex / Cursor）时，每个构建工具都以为整台电脑归自己用。<br/>
+Baton 在 OS 层提供<strong>全机共享的准入控制</strong>：统一并发预算、按压力自适应、打字时自动退守 E 核。</p>
 
 </div>
 
-同时开 4～8 个 coding agent（Claude Code / Codex / Cursor，多 worktree）时，每个 `cargo`、`make`、`ninja`、`go test`、`gradle` 都以为整台电脑归自己用，叠加起来就是 swap、发烫降频、IDE 卡顿和 agent 超时重试。
-
-Baton 在 OS 层加了一套**全机共享的准入控制**，跨厂商、零侵入、不要 `sudo`：
-
-- **统一并发预算 + FIFO 排队**：`gmake` / `ninja` / `cargo` 共享同一个可动态伸缩的 GNU Make 4.4 FIFO jobserver；`go` / `gradle` / `mvn` / `jest` / `vitest` / `pytest` / `npm` / `pnpm` / `xcodebuild` 从同一份预算按公平份额领槽并自动注入并发上限。预算满时严格排队，并把进度打到 `stderr`（`[baton] queued #1 behind ...`），让 agent 知道自己在等而不是卡死。
-- **人优先 P/E 核隔离（`--qos auto`）**：监测键鼠空闲时间。打字时立刻对活跃构建树施加外部 `PRIO_DARWIN_BG`（锁在 **E 核**，把 **P 核** 留给 IDE）；离开键盘 15 秒后自动升回 P+E 全核。
-- **压力自适应（`--adaptive`）**：基于 macOS 内存压力与 5 档热压力跑 AIMD 伸缩预算，缩容靠回收 FIFO token 平滑生效，不杀进程。
-- **零包装进程 & Fail-Open**：shim 通过 `unix.Exec` 原地替换，daemon 用 `kqueue(NOTE_EXIT)` 毫秒级回收槽位；daemon 离线时默认原样放行。
-
----
-
-## 架构
+<br/>
 
 <p align="center">
   <img src="docs/architecture.svg" alt="Baton 架构总览" width="100%">
 </p>
 
----
+<br/>
 
-## 实测数据
+## 核心能力
 
-测试环境：Apple M2（4P + 4E，16GB），macOS 15.7.5。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>统一并发预算 &amp; FIFO 排队</strong><br/><br/>
+      <code>gmake</code> / <code>ninja</code> / <code>cargo</code> 共享动态 FIFO jobserver 令牌池；<code>go</code> / <code>gradle</code> / <code>mvn</code> / <code>jest</code> / <code>pnpm</code> 等按公平份额领槽并注入并发上限。预算满时严格排队，并往 <code>stderr</code> 输出进度，让 Agent 知道自己在等而不是卡死。
+    </td>
+    <td width="50%" valign="top">
+      <strong>人优先 P/E 核隔离（<code>--qos auto</code>）</strong><br/><br/>
+      通过 CoreGraphics 监测键鼠空闲。打字时立刻施加外部 <code>PRIO_DARWIN_BG</code>，把构建树压到 <strong>E 核</strong>，把 <strong>P 核</strong> 留给 IDE；离开键盘 15s 后自动升回 P+E 全核满速跑完。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>内存与热压力自适应（<code>--adaptive</code>）</strong><br/><br/>
+      实时读取 macOS 内存压力与 5 档热压力，按 AIMD 动态伸缩预算。缩容靠 daemon 自己回收 FIFO token，渐进生效、不杀任何编译进程。
+    </td>
+    <td width="50%" valign="top">
+      <strong>零包装进程 &amp; Fail-Open</strong><br/><br/>
+      PATH shim 用 <code>unix.Exec</code> 原地替换，不残留父进程；daemon 用 <code>kqueue(NOTE_EXIT)</code> 毫秒级回收槽位，<kbd>Ctrl</kbd>+<kbd>C</kbd> 断连即刻取消排队。daemon 离线时默认原样放行。
+    </td>
+  </tr>
+</table>
 
-**1. 三路并发构建（`gmake` + `ninja` + `cargo`，各 `-j16`）**
+<br/>
 
-| 模式 | 总任务 | 峰值并发 | 平均并发 |
-|---|---:|---:|---:|
-| 不受管 | 60 | **32**（16 + 16 + 8） | 6.89 |
-| **Baton（`--budget 6`）** | 60 | **6**（严格 ≤ 预算） | 4.60 |
+## 实测效果
 
-**2. 8 线程满载下的前台响应延迟（`baton qos-bench`）**
+测试环境：`Apple M2 (4P + 4E, 16GB)` · `macOS 15.7.5`
 
-| 阶段 | E 核 | P 核 | 前台唤醒 p99 | 前台唤醒 max | 相对吞吐 |
-|---|---:|---:|---:|---:|---:|
-| 空闲 | 31% | 16% | 288 µs | 11.1 ms | — |
-| 普通构建 | 100% | **100%** | **8.86 ms** | **18.9 ms** | 100% |
-| **Baton 后台（E 核）** | 100% | **14%** | **331 µs**（↓ 27×） | **863 µs** | 21% |
+#### 三路并发构建（`gmake` + `ninja` + `cargo`，各传 `-j16`）
 
-纯 E 核吞吐只有全核的 21%，所以 Baton 默认用 Auto-QoS（操作时保手感，离开键盘后放全核）。完整数据与 XNU 底层细节见 [docs/poc-report.md](docs/poc-report.md)。
+| 模式 | 峰值并发 | 可视化对比 | 平均并发 |
+|---|---:|---|---:|
+| 不受管 | **32** | `████████████████` | 6.89 |
+| **Baton（`--budget 6`）** | **6** | `███` | 4.60 |
 
----
+#### 8 线程满载下的前台响应延迟（`baton qos-bench`）
+
+| 阶段 | E 核 / P 核 | 前台唤醒 p99 | 延迟对比 | 相对吞吐 |
+|---|---|---:|---|---:|
+| 空闲 | 31% / 16% | `288 µs` | `▏` | — |
+| 普通构建 | 100% / **100%** | **`8.86 ms`** | `████████████████` | 100% |
+| **Baton 后台（E 核）** | 100% / **14%** | **`331 µs`**（↓ 27×） | `▏` | 21% |
+
+> [!NOTE]
+> 纯 E 核吞吐只有全核的 21%，因此 Baton 默认开启 **Auto-QoS**：操作时保前台手感，停手后自动放开全核。完整实验记录与 XNU 底层细节见 [docs/poc-report.md](docs/poc-report.md)。
+
+<br/>
 
 ## 快速开始
 
-> 要求：macOS（Apple Silicon）、Go 1.26+。如需 `make` / `ninja` 接入 FIFO 池，建议 `brew install make ninja`（GNU Make ≥ 4.4、Ninja ≥ 1.13）。
+> [!TIP]
+> 依赖 `macOS (Apple Silicon)` 与 `Go 1.26+`。如需 `make` / `ninja` 接入 FIFO 池，建议安装 `brew install make ninja`（GNU Make ≥ 4.4、Ninja ≥ 1.13）。
 
 ```bash
 # 1. 安装
@@ -63,22 +86,18 @@ go install github.com/1yuxiangJ/Baton/cmd/baton@latest
 # 2. 启动调度进程（AIMD 自适应 + Auto-QoS）
 baton daemon --adaptive
 
-# 3. 接入构建（二选一）
-eval "$(baton init zsh)"        # 透明 PATH shim，写入 ~/.zshrc 即可全终端生效
-baton exec -- cargo build       # 或不改 PATH，单条命令显式试用
+# 3. 无感接入所有终端与 Agent（写入 ~/.zshrc）
+eval "$(baton init zsh)"
 ```
 
-### 常用命令
+不想修改 `PATH` 时，也可以直接对单条命令试用：
 
 ```bash
-baton status --watch            # 实时面板：预算、压力、运行中与排队中构建
-baton ctl qos auto|bg|fg        # 手动切换所有活跃构建树的 P/E 核策略
-baton ctl resize 4              # 手动调整总预算（非 adaptive 模式）
-baton probe --watch             # 查看内存/热压力、键鼠空闲与每核占用
-baton qos-bench                 # 复现 P/E 核隔离与前台延迟测试
+baton exec -- cargo build
+baton exec -- go test ./...
 ```
 
-`baton status` 效果：
+### 实时面板与常用命令
 
 ```text
 Baton  [████████████]  budget 2/2 (fixed)  fifo 0/0  qos auto -> E-cores
@@ -94,25 +113,40 @@ Queued (1):
   #1   49703   1.3s    wt-web         gmake -j16
 ```
 
----
+```bash
+baton status --watch            # 实时查看预算、压力、运行中与排队中构建
+baton ctl qos auto|bg|fg        # 手动切换所有活跃构建树的 P/E 核策略
+baton ctl resize 4              # 手动调整总预算（非 adaptive 模式）
+baton probe --watch             # 查看内存/热压力、键鼠空闲与每核占用
+baton qos-bench                 # 复现 P/E 核隔离与前台延迟基准测试
+```
+
+<br/>
 
 ## 工具支持
 
-| 模式 | 工具 | 自动处理 |
+| 调度模式 | 覆盖工具 | 自动处理 |
 |---|---|---|
 | **Jobserver** | `gmake` / `make` (≥4.4)、`ninja` (≥1.13)、`cargo` | 剥离 `-jN`，注入 `MAKEFLAGS` 接入全局 FIFO |
-| **Capped** | `go`、`gradle`、`mvn`、`jest`、`vitest`、`pytest`、`npm`/`pnpm`/`yarn`、`xcodebuild` | 按预算分槽，注入 `-p N` / `--max-workers` / `--maxWorkers` 等 |
+| **Capped** | `go`、`gradle`、`mvn`、`jest`、`vitest`、`pytest`、`npm`/`pnpm`/`yarn`、`xcodebuild` | 按预算分槽，注入 `-p N` / `--max-workers` / `--maxWorkers` |
 | **Bypass** | `go version`、`cargo --version`、`pnpm -v`、`make -n` 等只读命令 | 零延迟直接透传，不进队列 |
 
----
+<br/>
 
 ## 安全与卸载
 
-全程普通用户权限，不碰系统目录，运行时文件只放在 `$TMPDIR/baton-<uid>/`（daemon 退出自动删）；`PRIO_DARWIN_BG` 仅作用于受管构建树。随时一键卸载：
+> [!IMPORTANT]
+> 全程普通用户权限（无 `sudo`），不碰系统目录；运行时文件仅存放在 `$TMPDIR/baton-<uid>/`（daemon 退出自动删）；`PRIO_DARWIN_BG` 仅作用于注册进 Baton 的构建树。
 
 ```bash
 baton shim uninstall
-# 再删掉 ~/.zshrc 里的 `eval "$(baton init zsh)"` 即可
+# 再删掉 ~/.zshrc 里的 `eval "$(baton init zsh)"` 即可彻底还原
 ```
 
-更多细节：[调研笔记](docs/research.md) · [PoC 报告](docs/poc-report.md) · [MIT License](LICENSE)
+---
+
+<div align="center">
+  <a href="docs/research.md">调研笔记</a> ·
+  <a href="docs/poc-report.md">PoC 报告</a> ·
+  <a href="LICENSE">MIT License</a>
+</div>
