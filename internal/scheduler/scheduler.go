@@ -23,18 +23,22 @@ import (
 )
 
 type AcquireRequest struct {
-	PID     int
-	Cmd     string
-	Workdir string // short dir/worktree label, e.g. "wt-auth"
-	Mode    adapter.Mode
-	MaxJobs int // 0 = default fair share, 1 = serial
-	ForceFG bool
+	PID      int
+	Cmd      string
+	Workdir  string // e.g. "Baton@wt-auth"
+	Agent    string // e.g. "claude", "codex", "human"
+	Priority int    // higher runs first in queue (FIFO within same priority)
+	Mode     adapter.Mode
+	MaxJobs  int // 0 = default fair share, 1 = serial
+	ForceFG  bool
 }
 
 type Active struct {
 	PID       int
 	Cmd       string
 	Workdir   string
+	Agent     string
+	Priority  int
 	Mode      adapter.Mode
 	Reserved  int
 	ForceFG   bool
@@ -46,6 +50,8 @@ type QueuedInfo struct {
 	PID        int
 	Cmd        string
 	Workdir    string
+	Agent      string
+	Priority   int
 	Pos        int
 	EnqueuedAt time.Time
 }
@@ -70,12 +76,13 @@ type waiter struct {
 }
 
 type Scheduler struct {
-	mu           sync.Mutex
-	budget       int
-	used         int
-	active       map[int]*Active
-	queue        []*waiter
-	onPoolChange func(poolTokens int)
+	mu                sync.Mutex
+	budget            int
+	used              int
+	active            map[int]*Active
+	queue             []*waiter
+	lastJobserverExit time.Time
+	onPoolChange      func(poolTokens int)
 }
 
 func New(budget int, onPoolChange func(poolTokens int)) *Scheduler {
@@ -104,6 +111,20 @@ func (s *Scheduler) PoolBudget() int {
 
 func (s *Scheduler) poolBudgetLocked() int {
 	return max(0, s.budget-s.used)
+}
+
+// ActiveJobservers returns how many jobserver-mode clients are currently running
+// and when the most recent jobserver client exited.
+func (s *Scheduler) ActiveJobservers() (int, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, c := range s.active {
+		if c.Mode == adapter.ModeJobserver {
+			n++
+		}
+	}
+	return n, s.lastJobserverExit
 }
 
 // SetBudget updates the total concurrency budget, waking queued builds if
@@ -139,8 +160,23 @@ func (s *Scheduler) Acquire(ctx context.Context, req AcquireRequest, onQueued fu
 		notify:     make(chan QueueStatus, 1),
 		enqueuedAt: time.Now(),
 	}
-	s.queue = append(s.queue, w)
-	initial := s.queueStatusLocked(len(s.queue), w.enqueuedAt)
+	// Insert after the last queued waiter with priority >= req.Priority
+	// (priority queue with strict FIFO inside each priority class).
+	idx := len(s.queue)
+	for i, q := range s.queue {
+		if req.Priority > q.req.Priority {
+			idx = i
+			break
+		}
+	}
+	s.queue = append(s.queue, nil)
+	copy(s.queue[idx+1:], s.queue[idx:])
+	s.queue[idx] = w
+	initial := s.queueStatusLocked(idx+1, w.enqueuedAt)
+	if idx < len(s.queue)-1 {
+		// Notify only waiters strictly behind w (w already gets `initial`).
+		s.notifyWaitersFromLocked(idx + 1)
+	}
 	s.mu.Unlock()
 
 	if onQueued != nil {
@@ -241,6 +277,8 @@ func (s *Scheduler) Snapshot() Snapshot {
 			PID:        w.req.PID,
 			Cmd:        w.req.Cmd,
 			Workdir:    w.req.Workdir,
+			Agent:      w.req.Agent,
+			Priority:   w.req.Priority,
 			Pos:        i + 1,
 			EnqueuedAt: w.enqueuedAt,
 		})
@@ -255,6 +293,8 @@ func (s *Scheduler) admitLocked(req AcquireRequest) Grant {
 		PID:       req.PID,
 		Cmd:       req.Cmd,
 		Workdir:   req.Workdir,
+		Agent:     req.Agent,
+		Priority:  req.Priority,
 		Mode:      req.Mode,
 		Reserved:  reserved,
 		ForceFG:   req.ForceFG,
@@ -288,6 +328,9 @@ func (s *Scheduler) releaseLocked(pid int) {
 	s.used -= c.Reserved
 	if s.used < 0 {
 		s.used = 0
+	}
+	if c.Mode == adapter.ModeJobserver {
+		s.lastJobserverExit = time.Now()
 	}
 	delete(s.active, pid)
 	s.drainLocked()
@@ -336,7 +379,12 @@ func (s *Scheduler) cancelWaiter(w *waiter) {
 }
 
 func (s *Scheduler) notifyWaitersLocked() {
-	for i, w := range s.queue {
+	s.notifyWaitersFromLocked(0)
+}
+
+func (s *Scheduler) notifyWaitersFromLocked(start int) {
+	for i := start; i < len(s.queue); i++ {
+		w := s.queue[i]
 		st := s.queueStatusLocked(i+1, w.enqueuedAt)
 		select {
 		case w.notify <- st:
@@ -384,6 +432,9 @@ func (s *Scheduler) aheadSummaryLocked() string {
 		return ""
 	}
 	label := oldest.Cmd
+	if oldest.Agent != "" {
+		label = fmt.Sprintf("[%s] %s", oldest.Agent, label)
+	}
 	if oldest.Workdir != "" {
 		label = fmt.Sprintf("%s (%s)", label, oldest.Workdir)
 	}

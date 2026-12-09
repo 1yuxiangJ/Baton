@@ -145,3 +145,48 @@ func TestMixedJobserverAndCappedPoolAccounting(t *testing.T) {
 		t.Fatalf("after SetBudget(3): pool=%d want 1", pool)
 	}
 }
+
+func TestHumanPriorityJumpsAheadOfQueuedAgents(t *testing.T) {
+	s := New(1, nil)
+	// Fill the single slot with an active agent build.
+	if _, err := s.Acquire(context.Background(), AcquireRequest{PID: 1, Cmd: "cargo build", Agent: "claude", Priority: 0, Mode: adapter.ModeJobserver}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	order := make(chan int, 3)
+	enqueue := func(pid int, agent string, prio int) {
+		queued := make(chan struct{}, 1)
+		go func() {
+			_, err := s.Acquire(context.Background(), AcquireRequest{PID: pid, Cmd: "go test", Agent: agent, Priority: prio, Mode: adapter.ModeCapped, MaxJobs: 1}, func(QueueStatus) {
+				select {
+				case queued <- struct{}{}:
+				default:
+				}
+			})
+			if err != nil {
+				t.Errorf("pid %d err=%v", pid, err)
+			}
+			order <- pid
+		}()
+		<-queued
+	}
+
+	// Queue agent #2 first, then agent #3, then high-priority human #4.
+	enqueue(2, "codex", 0)
+	enqueue(3, "claude", 0)
+	enqueue(4, "human", 1)
+
+	// Releasing #1 must admit human #4 first, then codex #2, then claude #3.
+	s.Release(1)
+	if got := <-order; got != 4 {
+		t.Fatalf("first admitted = %d, want human (4)", got)
+	}
+	s.Release(4)
+	if got := <-order; got != 2 {
+		t.Fatalf("second admitted = %d, want codex (2)", got)
+	}
+	s.Release(2)
+	if got := <-order; got != 3 {
+		t.Fatalf("third admitted = %d, want claude (3)", got)
+	}
+}

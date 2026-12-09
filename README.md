@@ -5,6 +5,7 @@
 <p><strong>给并行 Coding Agent 用的 macOS（Apple Silicon）本机构建调度器</strong></p>
 
 <p>
+  <a href="https://github.com/1yuxiangJ/Baton/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/1yuxiangJ/Baton/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-1D1D1F?style=flat-square&logo=apple&logoColor=white" alt="macOS Apple Silicon">
   <img src="https://img.shields.io/badge/Go-1.26+-0071E3?style=flat-square&logo=go&logoColor=white" alt="Go 1.26+">
   <img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT License">
@@ -25,8 +26,8 @@ Baton 在 OS 层提供<strong>全机共享的准入控制</strong>：统一并�
 
 ## 核心能力
 
-#### 统一并发预算与 FIFO 排队
-`gmake`、`ninja`、`cargo` 共享可动态伸缩的 GNU Make 4.4 FIFO jobserver；`go`、`gradle`、`mvn`、`jest`、`pnpm` 等按公平份额领槽并自动注入并发上限。预算满时严格排队并向 `stderr` 输出进度，让 Agent 知道自己在等而不是卡死。
+#### 统一并发预算与优先级排队
+`gmake`、`ninja`、`cargo` 共享可动态伸缩的 GNU Make 4.4 FIFO jobserver（子进程被 `kill -9` 泄漏的 token 会自动对账自愈）；`go`、`gradle`、`mvn`、`jest`、`pnpm` 等按公平份额领槽并自动注入并发上限。预算满时排队并向 `stderr` 推送进度，同时自动识别调用方（`claude` / `codex` / `cursor` / `human`）与 Git `仓库@分支`，**你自己在终端敲的构建自动排在后台 Agent 前面**。
 
 #### 人优先 P/E 核隔离 · `--qos auto`
 通过 CoreGraphics 监测键鼠空闲。打字时立刻对活跃构建树施加外部 `PRIO_DARWIN_BG`，将编译压至 **E 核**、把 **P 核** 留给 IDE；离开键盘 15s 后自动升回 P+E 全核。
@@ -72,8 +73,9 @@ PATH shim 通过 `unix.Exec` 原地替换，不残留父进程；daemon 用 `kqu
 # 1. 安装
 go install github.com/1yuxiangJ/Baton/cmd/baton@latest
 
-# 2. 启动调度进程（AIMD 自适应 + Auto-QoS）
+# 2. 启动调度进程（二选一：前台运行，或装进用户级 launchd 开机自启）
 baton daemon --adaptive
+baton service install           # 推荐：后台托管，日志在 ~/Library/Logs/baton.log
 
 # 3. 无感接入所有终端与 Agent（写入 ~/.zshrc）
 eval "$(baton init zsh)"
@@ -89,21 +91,23 @@ baton exec -- go test ./...
 ### 实时面板与常用命令
 
 ```text
-Baton  [████████████]  budget 2/2 (fixed)  fifo 0/0  qos auto -> E-cores
+Baton  [████████████]  budget 2/2 (adaptive)  fifo 0/0  qos auto -> E-cores
 Host   mem=normal (free 53%, swap 958/2048M)  thermal=nominal  idle=1.4s  load=2.05
 
 Active (2):
-  PID     MODE      SLOTS QOS  AGE     WORKDIR        COMMAND
-  49700   jobserver 1     E    6.2s    wt-auth        cargo build
-  49699   capped    1     E    4.8s    wt-api         go test ./...
+  PID     AGENT       MODE      SLOTS QOS  AGE     REPO@BRANCH        COMMAND
+  49700   claude      jobserver 1     E    6.2s    app@wt-auth        cargo build
+  49699   codex       capped    1     E    4.8s    app@wt-api         go test ./...
 
-Queued (1):
-  POS  PID     WAIT    WORKDIR        COMMAND
-  #1   49703   1.3s    wt-web         gmake -j16
+Queued (2):
+  POS  PID     AGENT       PRIO WAIT    REPO@BRANCH        COMMAND
+  #1   49710   human       high 0.4s    app@main           go test ./pkg/auth
+  #2   49703   cursor      norm 1.3s    app@wt-web         gmake -j16
 ```
 
 ```bash
 baton status --watch            # 实时查看预算、压力、运行中与排队中构建
+baton service status | logs     # 查看 launchd 后台服务状态与日志
 baton ctl qos auto|bg|fg        # 手动切换所有活跃构建树的 P/E 核策略
 baton ctl resize 4              # 手动调整总预算（非 adaptive 模式）
 baton probe --watch             # 查看内存/热压力、键鼠空闲与每核占用
@@ -128,6 +132,7 @@ baton qos-bench                 # 复现 P/E 核隔离与前台延迟基准测�
 > 全程普通用户权限（无 `sudo`），不碰系统目录；运行时文件仅存放在 `$TMPDIR/baton-<uid>/`（daemon 退出自动删）；`PRIO_DARWIN_BG` 仅作用于注册进 Baton 的构建树。
 
 ```bash
+baton service uninstall         # 如果装了后台服务
 baton shim uninstall
 # 再删掉 ~/.zshrc 里的 `eval "$(baton init zsh)"` 即可彻底还原
 ```

@@ -38,6 +38,7 @@ type Stats struct {
 	InUse     int    `json:"in_use"`    // tokens borrowed by clients
 	Held      int    `json:"held"`      // tokens eaten by the server (out of circulation)
 	Minted    int    `json:"minted"`
+	Recovered int    `json:"recovered"` // leaked tokens reconciled after client crashes
 }
 
 type Server struct {
@@ -48,14 +49,16 @@ type Server struct {
 	r *os.File // O_RDONLY|O_NONBLOCK: eat tokens, FIONREAD
 	w *os.File // O_WRONLY: put tokens
 
-	mu     sync.Mutex
-	target int
-	minted int
-	held   []byte // tokens taken out of circulation, returned verbatim on grow
+	mu        sync.Mutex
+	target    int
+	minted    int
+	recovered int
+	held      []byte // tokens taken out of circulation, returned verbatim on grow
 
-	wake chan struct{}
-	done chan struct{}
-	wg   sync.WaitGroup
+	wake        chan struct{}
+	reconcileCh chan chan int
+	done        chan struct{}
+	wg          sync.WaitGroup
 }
 
 // New creates the fifo at path (replacing a stale one) and fills it with n tokens.
@@ -79,7 +82,15 @@ func New(path string, n int) (*Server, error) {
 		r.Close()
 		return nil, fmt.Errorf("open fifo (w): %w", err)
 	}
-	s := &Server{path: path, r: r, w: w, target: n, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	s := &Server{
+		path:        path,
+		r:           r,
+		w:           w,
+		target:      n,
+		wake:        make(chan struct{}, 1),
+		reconcileCh: make(chan chan int, 1),
+		done:        make(chan struct{}),
+	}
 	s.wg.Add(1)
 	go s.loop()
 	s.kick()
@@ -111,7 +122,13 @@ func (s *Server) Target() int {
 
 func (s *Server) Stats() Stats {
 	s.mu.Lock()
-	st := Stats{Path: s.path, Target: s.target, Minted: s.minted, Held: len(s.held)}
+	st := Stats{
+		Path:      s.path,
+		Target:    s.target,
+		Minted:    s.minted,
+		Held:      len(s.held),
+		Recovered: s.recovered,
+	}
 	s.mu.Unlock()
 	st.Capacity = st.Minted - st.Held
 	st.Available = s.available()
@@ -120,6 +137,26 @@ func (s *Server) Stats() Stats {
 		st.InUse = 0
 	}
 	return st
+}
+
+// Reconcile checks FIONREAD against expected circulation and heals any leaked
+// tokens (e.g. from a client killed via SIGKILL). The caller must ensure no
+// jobserver clients are currently active. Returns the number of leaked tokens
+// accounted for and healed.
+func (s *Server) Reconcile() int {
+	reply := make(chan int, 1)
+	select {
+	case s.reconcileCh <- reply:
+		s.kick()
+	case <-s.done:
+		return 0
+	}
+	select {
+	case n := <-reply:
+		return n
+	case <-s.done:
+		return 0
+	}
 }
 
 // Close stops the server and removes the fifo. Clients still holding tokens
@@ -156,6 +193,25 @@ func (s *Server) available() int {
 	return n
 }
 
+func (s *Server) doReconcile() int {
+	avail := s.available()
+	if avail < 0 {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	expected := s.minted - len(s.held)
+	if avail >= expected {
+		return 0
+	}
+	leaked := expected - avail
+	// Drop the vanished tokens from minted; loop() will immediately converge
+	// circulation (avail) back to target on the next iteration.
+	s.minted -= leaked
+	s.recovered += leaked
+	return leaked
+}
+
 // loop converges circulation (minted - held) towards target.
 func (s *Server) loop() {
 	defer s.wg.Done()
@@ -164,6 +220,8 @@ func (s *Server) loop() {
 		select {
 		case <-s.done:
 			return
+		case reply := <-s.reconcileCh:
+			reply <- s.doReconcile()
 		default:
 		}
 
@@ -188,8 +246,8 @@ func (s *Server) loop() {
 			}
 
 		case capacity > target:
-			// Eat one token. Use a short deadline so a new target (or Close)
-			// is noticed even while every token is borrowed.
+			// Eat one token. Use a short deadline so a new target, reconcile,
+			// or Close is noticed even while every token is borrowed or leaked.
 			_ = s.r.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
 			n, err := s.r.Read(buf)
 			if n == 1 {
@@ -205,6 +263,8 @@ func (s *Server) loop() {
 			select {
 			case <-s.done:
 				return
+			case reply := <-s.reconcileCh:
+				reply <- s.doReconcile()
 			case <-s.wake:
 			}
 		}

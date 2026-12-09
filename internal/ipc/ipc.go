@@ -30,21 +30,25 @@ func FifoPath() string   { return filepath.Join(RunDir(), "jobserver.fifo") }
 func SocketPath() string { return filepath.Join(RunDir(), "baton.sock") }
 
 type Request struct {
-	Op      string       `json:"op"`                 // "stats" | "resize" | "qos" | "acquire"
-	N       int          `json:"n,omitempty"`        // for resize (total concurrency budget)
-	PID     int          `json:"pid,omitempty"`      // for acquire
-	Cmd     string       `json:"cmd,omitempty"`      // for acquire
-	Workdir string       `json:"workdir,omitempty"`  // for acquire
-	Mode    adapter.Mode `json:"mode,omitempty"`     // for acquire
-	MaxJobs int          `json:"max_jobs,omitempty"` // for acquire
-	ForceFG bool         `json:"force_fg,omitempty"` // for acquire: opt out of BG QoS
-	QoSMode string       `json:"qos_mode,omitempty"` // for qos: "auto" | "bg" | "fg"
+	Op       string       `json:"op"`                 // "stats" | "resize" | "qos" | "acquire"
+	N        int          `json:"n,omitempty"`        // for resize (total concurrency budget)
+	PID      int          `json:"pid,omitempty"`      // for acquire
+	Cmd      string       `json:"cmd,omitempty"`      // for acquire
+	Workdir  string       `json:"workdir,omitempty"`  // for acquire (e.g. "Baton@main")
+	Agent    string       `json:"agent,omitempty"`    // for acquire (e.g. "claude", "human")
+	Priority int          `json:"priority,omitempty"` // for acquire (1 = high/human, 0 = agent)
+	Mode     adapter.Mode `json:"mode,omitempty"`     // for acquire
+	MaxJobs  int          `json:"max_jobs,omitempty"` // for acquire
+	ForceFG  bool         `json:"force_fg,omitempty"` // for acquire: opt out of BG QoS
+	QoSMode  string       `json:"qos_mode,omitempty"` // for qos: "auto" | "bg" | "fg"
 }
 
 type ClientInfo struct {
 	PID       int          `json:"pid"`
 	Cmd       string       `json:"cmd"`
 	Workdir   string       `json:"workdir,omitempty"`
+	Agent     string       `json:"agent,omitempty"`
+	Priority  int          `json:"priority,omitempty"`
 	Mode      adapter.Mode `json:"mode"`
 	Reserved  int          `json:"reserved"`
 	ForceFG   bool         `json:"force_fg,omitempty"`
@@ -56,6 +60,8 @@ type QueuedClient struct {
 	PID        int       `json:"pid"`
 	Cmd        string    `json:"cmd"`
 	Workdir    string    `json:"workdir,omitempty"`
+	Agent      string    `json:"agent,omitempty"`
+	Priority   int       `json:"priority,omitempty"`
 	Pos        int       `json:"pos"`
 	EnqueuedAt time.Time `json:"enqueued_at"`
 }

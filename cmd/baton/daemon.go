@@ -148,6 +148,8 @@ func cmdDaemon(args []string) error {
 				PID:       c.PID,
 				Cmd:       c.Cmd,
 				Workdir:   c.Workdir,
+				Agent:     c.Agent,
+				Priority:  c.Priority,
 				Mode:      c.Mode,
 				Reserved:  c.Reserved,
 				ForceFG:   c.ForceFG,
@@ -160,6 +162,8 @@ func cmdDaemon(args []string) error {
 				PID:        q.PID,
 				Cmd:        q.Cmd,
 				Workdir:    q.Workdir,
+				Agent:      q.Agent,
+				Priority:   q.Priority,
 				Pos:        q.Pos,
 				EnqueuedAt: q.EnqueuedAt,
 			})
@@ -190,12 +194,14 @@ func cmdDaemon(args []string) error {
 		}()
 
 		grant, err := sched.Acquire(waitCtx, scheduler.AcquireRequest{
-			PID:     req.PID,
-			Cmd:     req.Cmd,
-			Workdir: req.Workdir,
-			Mode:    req.Mode,
-			MaxJobs: req.MaxJobs,
-			ForceFG: req.ForceFG,
+			PID:      req.PID,
+			Cmd:      req.Cmd,
+			Workdir:  req.Workdir,
+			Agent:    req.Agent,
+			Priority: req.Priority,
+			Mode:     req.Mode,
+			MaxJobs:  req.MaxJobs,
+			ForceFG:  req.ForceFG,
 		}, func(st scheduler.QueueStatus) {
 			_ = enc.Encode(ipc.AcquireEvent{
 				OK:      true,
@@ -238,7 +244,7 @@ func cmdDaemon(args []string) error {
 		}
 
 		if !*quiet {
-			logf("grant pid=%d cmd=%q mode=%s slots=%d bg=%v", req.PID, req.Cmd, req.Mode, grant.Reserved, wantBG)
+			logf("grant pid=%d agent=%s cmd=%q mode=%s slots=%d bg=%v", req.PID, req.Agent, req.Cmd, req.Mode, grant.Reserved, wantBG)
 		}
 		_ = enc.Encode(ipc.AcquireEvent{
 			OK:       true,
@@ -341,6 +347,13 @@ func cmdDaemon(args []string) error {
 				if why != "" {
 					sched.SetBudget(target)
 					logf("budget -> %d (%s, fifo=%d)", target, why, sched.PoolBudget())
+				}
+			}
+			// Self-heal leaked FIFO tokens once no jobserver client is active
+			// (after a 1s grace period to avoid racing with a dying grandchild).
+			if activeJS, lastExit := sched.ActiveJobservers(); activeJS == 0 && (lastExit.IsZero() || now.Sub(lastExit) >= time.Second) {
+				if healed := js.Reconcile(); healed > 0 {
+					logf("jobserver reconciled: healed %d leaked token(s)", healed)
 				}
 			}
 			if !*quiet {

@@ -8,13 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
 
 	"github.com/1yuxiangJ/Baton/internal/adapter"
+	"github.com/1yuxiangJ/Baton/internal/caller"
 	"github.com/1yuxiangJ/Baton/internal/ipc"
 	"github.com/1yuxiangJ/Baton/internal/shim"
 )
@@ -74,19 +74,19 @@ func runManaged(argv []string, forceFG, noStrip bool, waitTimeout time.Duration)
 		defer cancel()
 	}
 
-	workdir := ""
-	if cwd, err := os.Getwd(); err == nil {
-		workdir = filepath.Base(cwd)
-	}
+	cwd, _ := os.Getwd()
+	who := caller.Detect(os.Getpid(), env, cwd)
 
 	waited := false
 	ev, err := ipc.Acquire(ctx, ipc.Request{
-		PID:     os.Getpid(),
-		Cmd:     plan.Label,
-		Workdir: workdir,
-		Mode:    plan.Mode,
-		MaxJobs: plan.MaxJobs,
-		ForceFG: forceFG,
+		PID:      os.Getpid(),
+		Cmd:      plan.Label,
+		Workdir:  who.Workdir,
+		Agent:    who.Agent,
+		Priority: who.Priority,
+		Mode:     plan.Mode,
+		MaxJobs:  plan.MaxJobs,
+		ForceFG:  forceFG,
 	}, 300*time.Millisecond, func(q ipc.AcquireEvent) {
 		waited = true
 		behind := q.Ahead

@@ -125,3 +125,47 @@ func TestGrowReusesHeldTokens(t *testing.T) {
 		t.Fatalf("expected 3 recycled + 2 minted: %+v", st)
 	}
 }
+
+func TestReconcileHealsLeakedTokens(t *testing.T) {
+	s := newServer(t, 4)
+	waitFor(t, "filled", func() bool { return s.Stats().Available == 4 })
+
+	// Simulate a client that borrows 3 tokens and gets SIGKILL'd without returning them.
+	c := openClient(t, s)
+	_ = c.acquire(t)
+	_ = c.acquire(t)
+	_ = c.acquire(t)
+	if st := s.Stats(); st.Available != 1 || st.InUse != 3 {
+		t.Fatalf("before reconcile: %+v", st)
+	}
+
+	// Reconcile heals all 3 leaked tokens and refills the FIFO back to 4.
+	if got := s.Reconcile(); got != 3 {
+		t.Fatalf("Reconcile() = %d, want 3", got)
+	}
+	waitFor(t, "healed to 4", func() bool {
+		st := s.Stats()
+		return st.Available == 4 && st.Capacity == 4 && st.InUse == 0 && st.Recovered == 3
+	})
+}
+
+func TestReconcileUnblocksShrinkAfterLeak(t *testing.T) {
+	s := newServer(t, 5)
+	waitFor(t, "filled", func() bool { return s.Stats().Available == 5 })
+
+	// Client borrows 4 tokens and crashes; server is simultaneously asked to shrink to 2.
+	c := openClient(t, s)
+	for i := 0; i < 4; i++ {
+		_ = c.acquire(t)
+	}
+	s.Resize(2)
+
+	// Reconcile drops the 4 vanished tokens; server should then mint 1 to reach target=2.
+	if got := s.Reconcile(); got != 4 {
+		t.Fatalf("Reconcile() = %d, want 4", got)
+	}
+	waitFor(t, "converged to 2", func() bool {
+		st := s.Stats()
+		return st.Available == 2 && st.Capacity == 2 && st.InUse == 0
+	})
+}

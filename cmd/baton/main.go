@@ -11,6 +11,7 @@ import (
 const usage = `baton - machine-wide build scheduler for parallel coding agents
 
   baton daemon [--budget N | --adaptive] [--qos auto|bg|fg] run the global scheduler
+  baton service install | status | logs | uninstall         manage macOS launchd background service
   baton status [--watch]                                    show live scheduler status
   baton init [zsh|bash|fish]                                install shims & print PATH snippet
   baton shim install | list | uninstall                     manage PATH shims
@@ -45,6 +46,8 @@ func main() {
 	switch os.Args[1] {
 	case "daemon":
 		err = cmdDaemon(args)
+	case "service":
+		err = cmdService(args)
 	case "status":
 		err = cmdStatus(args)
 	case "init":

@@ -60,9 +60,13 @@ func printStatus(clear bool) error {
 		modeTag = "adaptive"
 	}
 
-	fmt.Fprintf(&b, "Baton  %s  budget %d/%d (%s)  fifo %d/%d  qos %s -> %s\n",
+	fmt.Fprintf(&b, "Baton  %s  budget %d/%d (%s)  fifo %d/%d  qos %s -> %s",
 		bar(resp.Used, resp.Budget, 12), resp.Used, resp.Budget, modeTag,
 		resp.Pool.InUse, resp.Pool.Capacity, resp.QoSMode, qosDesc)
+	if resp.Pool.Recovered > 0 {
+		fmt.Fprintf(&b, "  healed=%d", resp.Pool.Recovered)
+	}
+	b.WriteByte('\n')
 
 	if s := resp.Signals; s != nil {
 		fmt.Fprintf(&b, "Host   mem=%s (free %d%%, swap %d/%dM)  thermal=%s  idle=%.1fs  load=%.2f\n",
@@ -74,7 +78,7 @@ func printStatus(clear bool) error {
 	if len(resp.ActiveClients) == 0 {
 		b.WriteString("  (none)\n")
 	} else {
-		fmt.Fprintf(&b, "  %-7s %-9s %-5s %-4s %-7s %-14s %s\n", "PID", "MODE", "SLOTS", "QOS", "AGE", "WORKDIR", "COMMAND")
+		fmt.Fprintf(&b, "  %-7s %-11s %-9s %-5s %-4s %-7s %-18s %s\n", "PID", "AGENT", "MODE", "SLOTS", "QOS", "AGE", "REPO@BRANCH", "COMMAND")
 		for _, c := range resp.ActiveClients {
 			q := "fg"
 			if c.BG {
@@ -83,18 +87,22 @@ func printStatus(clear bool) error {
 				q = "fg!"
 			}
 			age := time.Since(c.StartedAt).Round(100 * time.Millisecond)
-			fmt.Fprintf(&b, "  %-7d %-9s %-5d %-4s %-7s %-14s %s\n",
-				c.PID, c.Mode, c.Reserved, q, age, trunc(c.Workdir, 14), c.Cmd)
+			fmt.Fprintf(&b, "  %-7d %-11s %-9s %-5d %-4s %-7s %-18s %s\n",
+				c.PID, trunc(c.Agent, 11), c.Mode, c.Reserved, q, age, trunc(c.Workdir, 18), c.Cmd)
 		}
 	}
 
 	if len(resp.QueuedClients) > 0 {
 		fmt.Fprintf(&b, "\nQueued (%d):\n", len(resp.QueuedClients))
-		fmt.Fprintf(&b, "  %-4s %-7s %-7s %-14s %s\n", "POS", "PID", "WAIT", "WORKDIR", "COMMAND")
+		fmt.Fprintf(&b, "  %-4s %-7s %-11s %-4s %-7s %-18s %s\n", "POS", "PID", "AGENT", "PRIO", "WAIT", "REPO@BRANCH", "COMMAND")
 		for _, q := range resp.QueuedClients {
 			wait := time.Since(q.EnqueuedAt).Round(100 * time.Millisecond)
-			fmt.Fprintf(&b, "  #%-3d %-7d %-7s %-14s %s\n",
-				q.Pos, q.PID, wait, trunc(q.Workdir, 14), q.Cmd)
+			prio := "norm"
+			if q.Priority > 0 {
+				prio = "high"
+			}
+			fmt.Fprintf(&b, "  #%-3d %-7d %-11s %-4s %-7s %-18s %s\n",
+				q.Pos, q.PID, trunc(q.Agent, 11), prio, wait, trunc(q.Workdir, 18), q.Cmd)
 		}
 	}
 
