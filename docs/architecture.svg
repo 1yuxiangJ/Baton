@@ -1,0 +1,314 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 676" width="1140" height="676" role="img" aria-label="Baton 架构总览">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+      .title { font-size: 20px; font-weight: 700; fill: #F8FAFC; letter-spacing: 0.2px; }
+      .subtitle { font-size: 12px; font-weight: 400; fill: #94A3B8; }
+      .section-label { font-size: 11px; font-weight: 600; fill: #94A3B8; letter-spacing: 0.6px; }
+      .card-title { font-size: 13.5px; font-weight: 650; fill: #F1F5F9; }
+      .card-sub { font-size: 11px; fill: #94A3B8; }
+      .pill-title { font-size: 12px; font-weight: 600; fill: #E2E8F0; }
+      .pill-sub { font-size: 10.5px; fill: #94A3B8; }
+      .mono-sm { font-size: 10.5px; fill: #CBD5E1; }
+      .edge-label { font-size: 10.5px; font-weight: 600; }
+      .legend-txt { font-size: 11px; fill: #CBD5E1; }
+    </style>
+
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="0.9" fill="#1E293B" opacity="0.65"/>
+    </pattern>
+
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+
+    <linearGradient id="daemonGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#13203A"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+
+    <filter id="cardShadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#020617" flood-opacity="0.45"/>
+    </filter>
+
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#38BDF8"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#34D399"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#FBBF24"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#FB7185"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#64748B"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect x="0.5" y="0.5" width="1139" height="675" rx="16" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="1"/>
+  <rect x="1" y="1" width="1138" height="674" rx="16" fill="url(#grid)"/>
+
+  <!-- Header -->
+  <g transform="translate(32, 30)">
+    <rect x="0" y="-12" width="6" height="36" rx="3" fill="#38BDF8"/>
+    <text x="16" y="4" class="sans title">Baton 架构总览</text>
+    <text x="16" y="22" class="sans subtitle">macOS (Apple Silicon) 全机共享构建调度 · 统一并发预算 · P/E 核人优先隔离</text>
+
+    <!-- Legend -->
+    <g transform="translate(598, 6)">
+      <circle cx="0" cy="0" r="4" fill="#38BDF8"/>
+      <text x="10" y="4" class="sans legend-txt">Unix Socket 准入</text>
+
+      <circle cx="128" cy="0" r="4" fill="#34D399"/>
+      <text x="138" y="4" class="sans legend-txt">FIFO 令牌池</text>
+
+      <circle cx="228" cy="0" r="4" fill="#FBBF24"/>
+      <text x="238" y="4" class="sans legend-txt">外部 BG QoS</text>
+
+      <circle cx="338" cy="0" r="4" fill="#FB7185"/>
+      <text x="348" y="4" class="sans legend-txt">内核遥测信号</text>
+    </g>
+  </g>
+
+  <!-- ==================== LAYER 1: PARALLEL AGENTS ==================== -->
+  <g transform="translate(32, 74)">
+    <rect x="0" y="0" width="1076" height="92" rx="12" fill="#0F172A" fill-opacity="0.72" stroke="#334155" stroke-width="1" stroke-dasharray="4 4"/>
+    <text x="16" y="20" class="sans section-label">并行工作区 · CODING AGENTS &amp; 终端</text>
+
+    <!-- Agent 1 -->
+    <g transform="translate(16, 30)">
+      <rect width="248" height="48" rx="8" fill="#162238" stroke="#334155" stroke-width="1"/>
+      <circle cx="16" cy="18" r="4" fill="#38BDF8"/>
+      <text x="28" y="22" class="sans pill-title">Claude Code</text>
+      <text x="16" y="38" class="mono mono-sm" fill="#94A3B8">wt-auth · cargo build</text>
+    </g>
+
+    <!-- Agent 2 -->
+    <g transform="translate(282, 30)">
+      <rect width="248" height="48" rx="8" fill="#162238" stroke="#334155" stroke-width="1"/>
+      <circle cx="16" cy="18" r="4" fill="#38BDF8"/>
+      <text x="28" y="22" class="sans pill-title">Codex CLI</text>
+      <text x="16" y="38" class="mono mono-sm" fill="#94A3B8">wt-api · go test ./...</text>
+    </g>
+
+    <!-- Agent 3 -->
+    <g transform="translate(548, 30)">
+      <rect width="248" height="48" rx="8" fill="#162238" stroke="#334155" stroke-width="1"/>
+      <circle cx="16" cy="18" r="4" fill="#38BDF8"/>
+      <text x="28" y="22" class="sans pill-title">Cursor / IDE Agent</text>
+      <text x="16" y="38" class="mono mono-sm" fill="#94A3B8">wt-core · gmake -j16</text>
+    </g>
+
+    <!-- Agent 4 -->
+    <g transform="translate(814, 30)">
+      <rect width="246" height="48" rx="8" fill="#162238" stroke="#334155" stroke-width="1"/>
+      <circle cx="16" cy="18" r="4" fill="#38BDF8"/>
+      <text x="28" y="22" class="sans pill-title">本地终端</text>
+      <text x="16" y="38" class="mono mono-sm" fill="#94A3B8">main · ./gradlew test</text>
+    </g>
+  </g>
+
+  <!-- Bus: Agents -> Shim -->
+  <g stroke="#475569" stroke-width="1.4" fill="none">
+    <path d="M 172 166 L 172 184 L 969 184 L 969 166"/>
+    <line x1="438" y1="166" x2="438" y2="184"/>
+    <line x1="704" y1="166" x2="704" y2="184"/>
+    <line x1="274" y1="184" x2="274" y2="206" stroke="#38BDF8" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  </g>
+  <rect x="286" y="185" width="166" height="17" rx="4" fill="#0B1120"/>
+  <text x="292" y="197" class="sans edge-label" fill="#7DD3FC">透明拦截（PATH 软链）</text>
+
+  <!-- ==================== LAYER 2 LEFT: SHIM & BUILD TREES ==================== -->
+  <!-- PATH Shim Card -->
+  <g transform="translate(32, 210)" filter="url(#cardShadow)">
+    <rect width="484" height="104" rx="12" fill="#111C33" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.2"/>
+    <rect x="12" y="0" width="460" height="3" rx="1.5" fill="#38BDF8"/>
+    <text x="16" y="27" class="sans card-title">PATH Shim 入口（零包装 · unix.Exec）</text>
+    <text x="468" y="26" text-anchor="end" class="mono mono-sm" fill="#7DD3FC">~/.local/share/baton</text>
+
+    <!-- Sub-pill 1 -->
+    <g transform="translate(14, 40)">
+      <rect width="234" height="52" rx="7" fill="#0B1324" stroke="#1E293B" stroke-width="1"/>
+      <text x="10" y="19" class="sans pill-title">Adapter 分类与改写</text>
+      <text x="10" y="34" class="sans pill-sub">查询命令直接放行 · 剥 -jN</text>
+      <text x="10" y="46" class="mono mono-sm" fill="#7DD3FC">注 -p N / --max-workers</text>
+    </g>
+
+    <!-- Sub-pill 2 -->
+    <g transform="translate(258, 40)">
+      <rect width="212" height="52" rx="7" fill="#0B1324" stroke="#1E293B" stroke-width="1"/>
+      <text x="10" y="19" class="sans pill-title">Fail-Open 安全降级</text>
+      <text x="10" y="34" class="sans pill-sub">daemon 离线时原样执行</text>
+      <text x="10" y="46" class="sans pill-sub">SameFile 双重防递归</text>
+    </g>
+  </g>
+
+  <!-- Arrow: Shim -> Build Trees -->
+  <line x1="274" y1="314" x2="274" y2="352" stroke="#34D399" stroke-width="1.8" marker-end="url(#arr-green)"/>
+  <rect x="284" y="324" width="212" height="18" rx="4" fill="#0B1120"/>
+  <text x="290" y="337" class="sans edge-label" fill="#6EE7B7">原地 unix.Exec 替换（无多余父进程）</text>
+
+  <!-- Build Process Trees Card -->
+  <g transform="translate(32, 356)" filter="url(#cardShadow)">
+    <rect width="484" height="114" rx="12" fill="#111C33" stroke="#34D399" stroke-opacity="0.55" stroke-width="1.2"/>
+    <rect x="12" y="0" width="460" height="3" rx="1.5" fill="#34D399"/>
+    <text x="16" y="27" class="sans card-title">受管构建进程树（Build Process Trees）</text>
+    <text x="468" y="26" text-anchor="end" class="mono mono-sm" fill="#6EE7B7">BATON_ACTIVE=1</text>
+
+    <!-- Jobserver clients -->
+    <g transform="translate(14, 40)">
+      <rect width="222" height="60" rx="7" fill="#0B1324" stroke="#1E3A32" stroke-width="1"/>
+      <text x="10" y="19" class="sans pill-title" fill="#6EE7B7">Jobserver 客户端</text>
+      <text x="10" y="36" class="mono mono-sm">gmake · ninja · cargo</text>
+      <text x="10" y="51" class="sans pill-sub">预留 1 隐式槽 + 共享 FIFO 令牌</text>
+    </g>
+
+    <!-- Capped tools -->
+    <g transform="translate(248, 40)">
+      <rect width="222" height="60" rx="7" fill="#0B1324" stroke="#1E293B" stroke-width="1"/>
+      <text x="10" y="19" class="sans pill-title" fill="#93C5FD">受限并行工具</text>
+      <text x="10" y="36" class="mono mono-sm">go · gradle · mvn · jest</text>
+      <text x="10" y="51" class="sans pill-sub">领公平份额槽位 · 注入并行上限</text>
+    </g>
+  </g>
+
+  <!-- ==================== LAYER 2 RIGHT: BATON DAEMON ==================== -->
+  <g transform="translate(616, 210)" filter="url(#cardShadow)">
+    <rect width="492" height="260" rx="12" fill="url(#daemonGrad)" stroke="#38BDF8" stroke-width="1.4"/>
+    <rect x="12" y="0" width="468" height="3" rx="1.5" fill="#38BDF8"/>
+    <text x="18" y="28" class="sans card-title">baton daemon（全机核心调度进程）</text>
+    <rect x="348" y="13" width="128" height="20" rx="10" fill="#1E293B"/>
+    <text x="412" y="27" text-anchor="middle" class="sans" font-size="10.5" fill="#94A3B8">普通权限 · 无 sudo</text>
+
+    <!-- Module 1: Scheduler -->
+    <g transform="translate(16, 44)">
+      <rect width="224" height="94" rx="8" fill="#0B1324" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1"/>
+      <text x="12" y="22" class="sans pill-title" fill="#7DD3FC">统一预算 &amp; FIFO 队列</text>
+      <text x="12" y="40" class="sans pill-sub">全机唯一 Budget 上限</text>
+      <text x="12" y="56" class="sans pill-sub">排队流式推 stderr 给 Agent</text>
+      <text x="12" y="72" class="sans pill-sub">Ctrl-C 断连即刻取消不泄漏</text>
+      <text x="12" y="86" class="mono mono-sm" fill="#38BDF8">internal/scheduler</text>
+    </g>
+
+    <!-- Module 2: FIFO Jobserver -->
+    <g transform="translate(252, 44)">
+      <rect width="224" height="94" rx="8" fill="#0B1324" stroke="#34D399" stroke-opacity="0.45" stroke-width="1"/>
+      <text x="12" y="22" class="sans pill-title" fill="#6EE7B7">动态 FIFO Jobserver</text>
+      <text x="12" y="40" class="sans pill-sub">GNU Make 4.4 命名管道协议</text>
+      <text x="12" y="56" class="sans pill-sub">池大小 = max(0, Budget - Used)</text>
+      <text x="12" y="72" class="sans pill-sub">吃回 / 补写 token 平滑缩扩容</text>
+      <text x="12" y="86" class="mono mono-sm" fill="#34D399">internal/jobserver</text>
+    </g>
+
+    <!-- Module 3: AIMD Controller -->
+    <g transform="translate(16, 150)">
+      <rect width="224" height="94" rx="8" fill="#0B1324" stroke="#FB7185" stroke-opacity="0.45" stroke-width="1"/>
+      <text x="12" y="22" class="sans pill-title" fill="#FDA4AF">AIMD 自适应控制器</text>
+      <text x="12" y="40" class="sans pill-sub">Warn / Moderate：预算减半</text>
+      <text x="12" y="56" class="sans pill-sub">Critical / Heavy：立降底线</text>
+      <text x="12" y="72" class="sans pill-sub">系统平稳后线性 +1 恢复</text>
+      <text x="12" y="86" class="mono mono-sm" fill="#FB7185">internal/controller</text>
+    </g>
+
+    <!-- Module 4: Auto-QoS & kqueue -->
+    <g transform="translate(252, 150)">
+      <rect width="224" height="94" rx="8" fill="#0B1324" stroke="#FBBF24" stroke-opacity="0.45" stroke-width="1"/>
+      <text x="12" y="22" class="sans pill-title" fill="#FCD34D">Auto-QoS &amp; kqueue</text>
+      <text x="12" y="40" class="sans pill-sub">快降慢升迟滞（2s 降 / 15s 升）</text>
+      <text x="12" y="56" class="sans pill-sub">外部设 BG，子进程继承且可逆</text>
+      <text x="12" y="72" class="sans pill-sub">NOTE_EXIT 毫秒级释放槽位</text>
+      <text x="12" y="86" class="mono mono-sm" fill="#FBBF24">internal/qos · procwatch</text>
+    </g>
+  </g>
+
+  <!-- ==================== GUTTER ARROWS (LEFT <-> RIGHT) ==================== -->
+  <!-- 1. acquire -->
+  <line x1="516" y1="242" x2="611" y2="242" stroke="#38BDF8" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <text x="564" y="235" text-anchor="middle" class="mono edge-label" fill="#7DD3FC">acquire</text>
+
+  <!-- 2. queued / granted -->
+  <line x1="616" y1="280" x2="521" y2="280" stroke="#38BDF8" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr-blue)"/>
+  <text x="566" y="295" text-anchor="middle" class="mono edge-label" fill="#7DD3FC">queued/grant</text>
+
+  <!-- 3. external PRIO_DARWIN_BG -->
+  <line x1="616" y1="392" x2="521" y2="392" stroke="#FBBF24" stroke-width="1.8" marker-end="url(#arr-amber)"/>
+  <text x="566" y="384" text-anchor="middle" class="mono edge-label" fill="#FCD34D">ext BG / FG</text>
+
+  <!-- 4. FIFO tokens + NOTE_EXIT -->
+  <line x1="521" y1="432" x2="611" y2="432" stroke="#34D399" stroke-width="1.8" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
+  <text x="566" y="448" text-anchor="middle" class="mono edge-label" fill="#6EE7B7">FIFO / EXIT</text>
+
+  <!-- ==================== LAYER 3: APPLE SILICON & MACOS KERNEL ==================== -->
+  <!-- Vertical arrow: Build Trees -> Apple Silicon -->
+  <line x1="274" y1="470" x2="274" y2="510" stroke="#FBBF24" stroke-width="1.8" marker-end="url(#arr-amber)"/>
+  <rect x="284" y="481" width="186" height="17" rx="4" fill="#0B1120"/>
+  <text x="290" y="494" class="sans edge-label" fill="#FCD34D">XNU QoS 异构核心调度</text>
+
+  <!-- Vertical arrow: macOS Kernel -> Daemon -->
+  <line x1="862" y1="514" x2="862" y2="475" stroke="#FB7185" stroke-width="1.8" marker-end="url(#arr-rose)"/>
+  <rect x="872" y="481" width="176" height="17" rx="4" fill="#0B1120"/>
+  <text x="878" y="494" class="sans edge-label" fill="#FDA4AF">每秒遥测 + 内核退出事件</text>
+
+  <!-- Bottom Left: Apple Silicon -->
+  <g transform="translate(32, 514)" filter="url(#cardShadow)">
+    <rect width="484" height="132" rx="12" fill="#111C33" stroke="#FBBF24" stroke-opacity="0.55" stroke-width="1.2"/>
+    <rect x="12" y="0" width="460" height="3" rx="1.5" fill="#FBBF24"/>
+    <text x="16" y="27" class="sans card-title">Apple Silicon 硬件集群（P 核 / E 核隔离）</text>
+
+    <!-- P-cores -->
+    <g transform="translate(14, 40)">
+      <rect width="222" height="78" rx="8" fill="#131F3A" stroke="#60A5FA" stroke-opacity="0.45" stroke-width="1"/>
+      <text x="12" y="20" class="sans pill-title" fill="#93C5FD">P 核集群（Performance）</text>
+      <text x="12" y="38" class="sans pill-sub">优先留给 IDE / 浏览器 / 终端</text>
+      <text x="12" y="54" class="sans pill-sub">前台唤醒 p99：8.86ms → 331µs</text>
+      <text x="12" y="69" class="mono mono-sm" fill="#60A5FA">P-cluster 占用 100% → 14%</text>
+    </g>
+
+    <!-- E-cores -->
+    <g transform="translate(248, 40)">
+      <rect width="222" height="78" rx="8" fill="#231D14" stroke="#FBBF24" stroke-opacity="0.5" stroke-width="1"/>
+      <text x="12" y="20" class="sans pill-title" fill="#FCD34D">E 核集群（Efficiency）</text>
+      <text x="12" y="38" class="sans pill-sub">人在操作时承接全部构建树</text>
+      <text x="12" y="54" class="sans pill-sub">离开 ≥15s 自动放开 P+E 全核</text>
+      <text x="12" y="69" class="mono mono-sm" fill="#FBBF24">PRIO_DARWIN_BG (ext)</text>
+    </g>
+  </g>
+
+  <!-- Bottom Right: macOS / XNU Kernel -->
+  <g transform="translate(616, 514)" filter="url(#cardShadow)">
+    <rect width="492" height="132" rx="12" fill="#111C33" stroke="#FB7185" stroke-opacity="0.55" stroke-width="1.2"/>
+    <rect x="12" y="0" width="468" height="3" rx="1.5" fill="#FB7185"/>
+    <text x="18" y="27" class="sans card-title">macOS / XNU 内核接口（只读遥测 + 标准 BSD 调用）</text>
+
+    <!-- 2x2 pills -->
+    <g transform="translate(16, 40)">
+      <rect width="224" height="38" rx="6" fill="#0B1324" stroke="#1E293B" stroke-width="1"/>
+      <text x="10" y="16" class="mono mono-sm" fill="#FDA4AF">sysctl vm_pressure_level</text>
+      <text x="10" y="30" class="sans pill-sub">内存压力（normal / warn / crit）</text>
+    </g>
+
+    <g transform="translate(252, 40)">
+      <rect width="224" height="38" rx="6" fill="#0B1324" stroke="#1E293B" stroke-width="1"/>
+      <text x="10" y="16" class="mono mono-sm" fill="#FDA4AF">thermalpressurelevel</text>
+      <text x="10" y="30" class="sans pill-sub">notify_get_state · 5 档热压力</text>
+    </g>
+
+    <g transform="translate(16, 84)">
+      <rect width="224" height="38" rx="6" fill="#0B1324" stroke="#1E293B" stroke-width="1"/>
+      <text x="10" y="16" class="mono mono-sm" fill="#FCD34D">CGEventSource (HIDIdle)</text>
+      <text x="10" y="30" class="sans pill-sub">键鼠空闲秒数 · 驱动 Auto-QoS</text>
+    </g>
+
+    <g transform="translate(252, 84)">
+      <rect width="224" height="38" rx="6" fill="#0B1324" stroke="#1E293B" stroke-width="1"/>
+      <text x="10" y="16" class="mono mono-sm" fill="#6EE7B7">kqueue + setpriority</text>
+      <text x="10" y="30" class="sans pill-sub">EVFILT_PROC 退出 + 外部 BG</text>
+    </g>
+  </g>
+</svg>
