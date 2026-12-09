@@ -25,28 +25,17 @@ Baton 在 OS 层提供<strong>全机共享的准入控制</strong>：统一并�
 
 ## 核心能力
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>统一并发预算 &amp; FIFO 排队</strong><br/><br/>
-      <code>gmake</code> / <code>ninja</code> / <code>cargo</code> 共享动态 FIFO jobserver 令牌池；<code>go</code> / <code>gradle</code> / <code>mvn</code> / <code>jest</code> / <code>pnpm</code> 等按公平份额领槽并注入并发上限。预算满时严格排队，并往 <code>stderr</code> 输出进度，让 Agent 知道自己在等而不是卡死。
-    </td>
-    <td width="50%" valign="top">
-      <strong>人优先 P/E 核隔离（<code>--qos auto</code>）</strong><br/><br/>
-      通过 CoreGraphics 监测键鼠空闲。打字时立刻施加外部 <code>PRIO_DARWIN_BG</code>，把构建树压到 <strong>E 核</strong>，把 <strong>P 核</strong> 留给 IDE；离开键盘 15s 后自动升回 P+E 全核满速跑完。
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>内存与热压力自适应（<code>--adaptive</code>）</strong><br/><br/>
-      实时读取 macOS 内存压力与 5 档热压力，按 AIMD 动态伸缩预算。缩容靠 daemon 自己回收 FIFO token，渐进生效、不杀任何编译进程。
-    </td>
-    <td width="50%" valign="top">
-      <strong>零包装进程 &amp; Fail-Open</strong><br/><br/>
-      PATH shim 用 <code>unix.Exec</code> 原地替换，不残留父进程；daemon 用 <code>kqueue(NOTE_EXIT)</code> 毫秒级回收槽位，<kbd>Ctrl</kbd>+<kbd>C</kbd> 断连即刻取消排队。daemon 离线时默认原样放行。
-    </td>
-  </tr>
-</table>
+#### 统一并发预算与 FIFO 排队
+`gmake`、`ninja`、`cargo` 共享可动态伸缩的 GNU Make 4.4 FIFO jobserver；`go`、`gradle`、`mvn`、`jest`、`pnpm` 等按公平份额领槽并自动注入并发上限。预算满时严格排队并向 `stderr` 输出进度，让 Agent 知道自己在等而不是卡死。
+
+#### 人优先 P/E 核隔离 · `--qos auto`
+通过 CoreGraphics 监测键鼠空闲。打字时立刻对活跃构建树施加外部 `PRIO_DARWIN_BG`，将编译压至 **E 核**、把 **P 核** 留给 IDE；离开键盘 15s 后自动升回 P+E 全核。
+
+#### 内存与热压力自适应 · `--adaptive`
+基于 macOS 内存压力与 5 档热压力运行 AIMD 动态伸缩预算。缩容靠 daemon 主动回收 FIFO token，渐进生效、不杀任何编译进程。
+
+#### 零包装进程与 Fail-Open
+PATH shim 通过 `unix.Exec` 原地替换，不残留父进程；daemon 用 `kqueue(NOTE_EXIT)` 毫秒级回收槽位，<kbd>Ctrl</kbd>+<kbd>C</kbd> 断连即刻取消排队。daemon 离线时默认原样放行。
 
 <br/>
 
