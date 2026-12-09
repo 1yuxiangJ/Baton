@@ -63,11 +63,10 @@ run3() {
   wait "${pids[@]}"
 }
 
-# 1) Does each tool attach to the external fifo jobserver? pool=2 => expect peak 3
-#    (1 implicit slot + 2 tokens), with tools asked for -j16.
+# 1) Does each tool attach to the external fifo jobserver? budget=3 => expect peak = 3.
 scenario_attach() {
-  say "attach: each tool alone, pool=2, tool asked for -j16 (expect peak = 1 + 2 = 3)"
-  start_daemon --tokens 2
+  say "attach: each tool alone, budget=3, tool asked for -j16 (expect peak = 3)"
+  start_daemon --budget 3
   for t in make ninja cargo; do
     local log="$WORK/attach-$t.log"; rm -f "$log"
     run_tool "$t" "$log" yes -j16
@@ -78,8 +77,8 @@ scenario_attach() {
 
 # 2) Without stripping -j16, which tools escape the pool?
 scenario_escape() {
-  say "escape: pool=2, -j16 NOT stripped (peak > 3 means the tool left the pool)"
-  start_daemon --tokens 2
+  say "escape: budget=3, -j16 NOT stripped (peak > 3 means the tool left the pool)"
+  start_daemon --budget 3
   for t in make ninja cargo; do
     local log="$WORK/escape-$t.log"; rm -f "$log"
     run_tool "$t" "$log" nostrip -j16 2>"$WORK/escape-$t.err"
@@ -89,7 +88,7 @@ scenario_escape() {
   stop_daemon
 }
 
-# 3) Three "agents" building at once: unmanaged vs one shared pool of 4.
+# 3) Three "agents" building at once: unmanaged vs one shared budget of 6.
 scenario_combined() {
   say "combined: make + ninja + cargo at once, each asked for -j16"
   local log="$WORK/combined-unmanaged.log"; rm -f "$log"
@@ -98,20 +97,20 @@ scenario_combined() {
   echo "unmanaged:      $(analyze "$log" | head -1)"
   analyze "$log" | tail -n +2
 
-  start_daemon --tokens 4
+  start_daemon --budget 6
   log="$WORK/combined-baton.log"; rm -f "$log"
   run3 "$log" yes
-  echo "baton pool=4:   $(analyze "$log" | head -1)   (expect peak <= 3 clients + 4 = 7)"
+  echo "baton budget=6: $(analyze "$log" | head -1)   (expect peak <= 6)"
   analyze "$log" | tail -n +2
   stop_daemon
 }
 
-# 4) Resize while a long build runs: 6 -> 1 -> 6.
+# 4) Resize while a long build runs: 7 -> 2 -> 7.
 scenario_shrink() {
-  say "shrink: make with 130 x 300ms jobs; pool 6 -> 1 at 3s -> 6 at 7s"
-  start_daemon --tokens 6
+  say "shrink: make with 130 x 300ms jobs; budget 7 -> 2 at 3s -> 7 at 7s"
+  start_daemon --budget 7
   local log="$WORK/shrink.log"; rm -f "$log"
-  ( sleep 3; "$BATON" ctl resize 1 >/dev/null; sleep 4; "$BATON" ctl resize 6 >/dev/null ) &
+  ( sleep 3; "$BATON" ctl resize 2 >/dev/null; sleep 4; "$BATON" ctl resize 7 >/dev/null ) &
   local resizer=$!
   N=130 run_tool make "$log" yes DUR=300ms
   wait "$resizer"
@@ -119,6 +118,27 @@ scenario_shrink() {
   stop_daemon
 }
 
+# 5) Command-level queueing: 5 builds on budget=2 -> 2 run, 3 queue in FIFO order.
+scenario_queue() {
+  say "queue: 5 capped builds on budget=2 (expect peak <= 2, 3 queued with status)"
+  start_daemon --budget 2
+  local log="$WORK/queue.log"; rm -f "$log"
+  local pids=()
+  for i in 1 2 3 4 5; do
+    "$BATON" exec -- "$BATON" burn --dur 1s --log "$log" --name "q$i" 2>"$WORK/q$i.err" &
+    pids+=($!)
+    sleep 0.05
+  done
+  wait "${pids[@]}"
+  analyze "$log"
+  for i in 1 2 3 4 5; do
+    if [[ -s "$WORK/q$i.err" ]]; then
+      sed "s/^/  q$i: /" "$WORK/q$i.err"
+    fi
+  done
+  stop_daemon
+}
+
 scenarios=("$@")
-[[ ${#scenarios[@]} -eq 0 || ${scenarios[0]} == all ]] && scenarios=(attach escape combined shrink)
+[[ ${#scenarios[@]} -eq 0 || ${scenarios[0]} == all ]] && scenarios=(attach escape combined shrink queue)
 for s in "${scenarios[@]}"; do "scenario_$s"; done

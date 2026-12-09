@@ -1,136 +1,121 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
-	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/1yuxiangJ/Baton/internal/adapter"
 	"github.com/1yuxiangJ/Baton/internal/ipc"
 )
 
-// cmdExec is the core of the future shim: attach a build tool to the global
-// jobserver, drop it to background QoS, then exec it (no wrapper process left).
+// cmdExec is the core of the shim: classify the build command, acquire
+// admission from the daemon (queuing politely if the machine budget is full),
+// rewrite parallelism flags/env, then unix.Exec the real binary in place.
 func cmdExec(args []string) error {
 	fs := flag.NewFlagSet("exec", flag.ExitOnError)
 	fg := fs.Bool("fg", false, "keep normal QoS (do not pin to E cores)")
-	noStrip := fs.Bool("no-strip", false, "do not remove -jN style flags")
+	noStrip := fs.Bool("no-strip", false, "do not strip -jN style flags on jobserver tools")
+	waitTimeout := fs.Duration("wait-timeout", 0, "optional max time to wait in queue (0 = wait forever)")
 	fs.Parse(args)
 	argv := fs.Args()
 	if len(argv) == 0 {
-		return errors.New("usage: baton exec [--fg] -- <cmd> [args...]")
+		return errors.New("usage: baton exec [--fg] [--wait-timeout D] -- <cmd> [args...]")
 	}
+	return runManaged(argv, *fg, *noStrip, *waitTimeout)
+}
+
+func runManaged(argv []string, forceFG, noStrip bool, waitTimeout time.Duration) error {
 	path, err := exec.LookPath(argv[0])
 	if err != nil {
 		return err
 	}
 	env := os.Environ()
 
-	// Nested invocation (make -> cargo -> make): the outer layer already
-	// attached the tree to the pool; touching it again could deadlock later
-	// when we add command-level queueing.
+	// Nested invocation (make -> cargo -> make, or pnpm -> go): the outer
+	// build already holds its admission slot; queueing again could deadlock.
 	if os.Getenv("BATON_ACTIVE") != "" {
 		return unix.Exec(path, argv, env)
 	}
 
-	tool := filepath.Base(argv[0])
-	label := strings.Join(argv, " ")
-	if len(label) > 80 {
-		label = label[:77] + "..."
-	}
-	resp, err := ipc.Call(ipc.Request{Op: "attach", PID: os.Getpid(), Cmd: label, ForceFG: *fg}, 300*time.Millisecond)
-	if err != nil {
-		// Fail open: a missing daemon must never break the user's build.
-		fmt.Fprintf(os.Stderr, "[baton] daemon unavailable (%v); running unmanaged\n", err)
+	plan := adapter.Analyze(argv)
+	if plan.Mode == adapter.ModeBypass {
 		return unix.Exec(path, argv, env)
 	}
 
-	if !*noStrip {
-		argv = stripJobs(tool, argv)
-	}
-	env = setEnv(env, "MAKEFLAGS", mergeMakeflags(os.Getenv("MAKEFLAGS"), resp.Pool.Path))
-	env = setEnv(env, "BATON_ACTIVE", "1")
-
-	if os.Getenv("BATON_VERBOSE") != "" {
-		fmt.Fprintf(os.Stderr, "[baton] exec %q qos=%s(bg=%v) pool=%d in_use=%d\n", argv, resp.QoSMode, resp.QoSBG && !*fg, resp.Pool.Capacity, resp.Pool.InUse)
-	}
-	return unix.Exec(path, argv, env)
-}
-
-// mergeMakeflags drops any existing jobserver / -j settings and appends ours.
-// " -j" without a number mirrors what a top-level make exports; the actual
-// limit comes from the pool.
-func mergeMakeflags(old, fifo string) string {
-	var keep []string
-	for _, f := range strings.Fields(old) {
-		if strings.HasPrefix(f, "--jobserver-auth=") || strings.HasPrefix(f, "--jobserver-fds=") || isJobsFlag(f) {
-			continue
-		}
-		keep = append(keep, f)
-	}
-	keep = append(keep, "-j", "--jobserver-auth=fifo:"+fifo)
-	return " " + strings.Join(keep, " ")
-}
-
-func isJobsFlag(f string) bool {
-	if f == "-j" || f == "--jobs" || strings.HasPrefix(f, "--jobs=") {
-		return true
-	}
-	if strings.HasPrefix(f, "-j") {
-		_, err := fmt.Sscanf(f[2:], "%d", new(int))
-		return err == nil
-	}
-	return false
-}
-
-// stripJobs removes explicit parallelism flags that would make a tool leave
-// the shared pool. Which tools need this is what the PoC measures.
-func stripJobs(tool string, argv []string) []string {
-	switch tool {
-	case "make", "gmake", "ninja", "cargo":
-	default:
-		return argv
-	}
-	out := []string{argv[0]}
-	for i := 1; i < len(argv); i++ {
-		a := argv[i]
-		if a == "--" { // everything after belongs to the inner program
-			out = append(out, argv[i:]...)
-			break
-		}
-		switch {
-		case a == "-j" || a == "--jobs":
-			// "-j N" form: also drop the following number if there is one.
-			if i+1 < len(argv) && isNumber(argv[i+1]) {
-				i++
+	if waitTimeout == 0 {
+		if raw := os.Getenv("BATON_WAIT_TIMEOUT"); raw != "" {
+			if d, err := time.ParseDuration(raw); err == nil {
+				waitTimeout = d
 			}
-			continue
-		case isJobsFlag(a):
-			continue
-		}
-		out = append(out, a)
-	}
-	return out
-}
-
-func isNumber(s string) bool {
-	_, err := fmt.Sscanf(s, "%d", new(int))
-	return err == nil
-}
-
-func setEnv(env []string, k, v string) []string {
-	prefix := k + "="
-	out := env[:0:0]
-	for _, e := range env {
-		if !strings.HasPrefix(e, prefix) {
-			out = append(out, e)
 		}
 	}
-	return append(out, prefix+v)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if waitTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, waitTimeout)
+		defer cancel()
+	}
+
+	workdir := ""
+	if cwd, err := os.Getwd(); err == nil {
+		workdir = filepath.Base(cwd)
+	}
+
+	waited := false
+	ev, err := ipc.Acquire(ctx, ipc.Request{
+		PID:     os.Getpid(),
+		Cmd:     plan.Label,
+		Workdir: workdir,
+		Mode:    plan.Mode,
+		MaxJobs: plan.MaxJobs,
+		ForceFG: forceFG,
+	}, 300*time.Millisecond, func(q ipc.AcquireEvent) {
+		waited = true
+		behind := q.Ahead
+		if behind == "" {
+			behind = fmt.Sprintf("%d active build(s)", q.Active)
+		}
+		if q.WaitSec > 0 {
+			fmt.Fprintf(os.Stderr, "[baton] queued #%d behind %s (active=%d queued=%d waited=%ds)\n",
+				q.Pos, behind, q.Active, q.Queued, q.WaitSec)
+		} else {
+			fmt.Fprintf(os.Stderr, "[baton] queued #%d behind %s (active=%d queued=%d)\n",
+				q.Pos, behind, q.Active, q.Queued)
+		}
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			os.Exit(130)
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("timed out waiting in build queue after %v", waitTimeout)
+		}
+		// Fail open: a missing or restarting daemon must never break a build.
+		if os.Getenv("BATON_VERBOSE") != "" {
+			fmt.Fprintf(os.Stderr, "[baton] daemon unavailable (%v); running unmanaged\n", err)
+		}
+		return unix.Exec(path, argv, env)
+	}
+
+	if waited {
+		fmt.Fprintf(os.Stderr, "[baton] admitted: %s (jobs=%d bg=%v)\n", plan.Label, ev.Jobs, ev.BG)
+	} else if os.Getenv("BATON_VERBOSE") != "" {
+		fmt.Fprintf(os.Stderr, "[baton] exec %q mode=%s jobs=%d bg=%v budget=%d\n", plan.Label, plan.Mode, ev.Jobs, ev.BG, ev.Budget)
+	}
+
+	argv, env = adapter.Apply(plan, argv, env, adapter.Grant{FifoPath: ev.FifoPath, Jobs: ev.Jobs}, noStrip)
+	env = adapter.SetEnv(env, "BATON_ACTIVE", "1")
+	return unix.Exec(path, argv, env)
 }

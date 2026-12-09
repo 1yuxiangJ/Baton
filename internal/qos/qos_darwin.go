@@ -29,8 +29,10 @@ func SetBackground(pid int, on bool) error {
 	return nil
 }
 
-// IsBackground reports whether pid (0 = self) is in the background state.
-// getpriority(PRIO_DARWIN_PROCESS) returns non-zero when backgrounded.
+// IsBackground reports whether pid (0 = self) has Darwin background state set.
+// Note XNU's split semantics: when querying self (pid == 0 or os.Getpid()),
+// getpriority returns int_darwinbg; when querying another process, it returns
+// ext_darwinbg (the policy set externally by the Baton daemon).
 func IsBackground(pid int) (bool, error) {
 	v, err := unix.Getpriority(prioDarwinProcess, pid)
 	if err != nil {

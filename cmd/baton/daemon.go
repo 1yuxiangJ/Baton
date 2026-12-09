@@ -11,27 +11,29 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
-	"sort"
 	"sync"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/1yuxiangJ/Baton/internal/adapter"
 	"github.com/1yuxiangJ/Baton/internal/controller"
 	"github.com/1yuxiangJ/Baton/internal/ipc"
 	"github.com/1yuxiangJ/Baton/internal/jobserver"
 	"github.com/1yuxiangJ/Baton/internal/procwatch"
 	"github.com/1yuxiangJ/Baton/internal/qos"
+	"github.com/1yuxiangJ/Baton/internal/scheduler"
 	"github.com/1yuxiangJ/Baton/internal/sysmon"
 )
 
 func cmdDaemon(args []string) error {
 	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
-	tokens := fs.Int("tokens", runtime.NumCPU(), "initial pool size (extra slots beyond each client's implicit one)")
-	adaptive := fs.Bool("adaptive", false, "resize the pool from memory/thermal pressure (AIMD)")
-	minT := fs.Int("min", 1, "adaptive: minimum pool size")
-	maxT := fs.Int("max", runtime.NumCPU(), "adaptive: maximum pool size")
+	budget := fs.Int("budget", runtime.NumCPU(), "total machine-wide build concurrency budget")
+	tokens := fs.Int("tokens", 0, "alias for --budget (deprecated)")
+	adaptive := fs.Bool("adaptive", false, "adjust budget from memory/thermal pressure (AIMD)")
+	minB := fs.Int("min", 1, "adaptive: minimum concurrency budget")
+	maxB := fs.Int("max", runtime.NumCPU(), "adaptive: maximum concurrency budget")
 	qosFlag := fs.String("qos", "auto", "QoS mode: auto (human-first), bg (always E cores), fg (always full cores)")
 	idleAfter := fs.Duration("idle-after", 15*time.Second, "auto-qos: promote builds to P+E cores after this much inactivity")
 	activeUnder := fs.Duration("active-under", 2*time.Second, "auto-qos: drop builds to E cores immediately when idle < this")
@@ -51,15 +53,22 @@ func cmdDaemon(args []string) error {
 		return errors.New("a daemon is already running at " + ipc.SocketPath())
 	}
 
-	initial := *tokens
+	initial := *budget
+	if *tokens > 0 {
+		initial = *tokens
+	}
 	if *adaptive {
-		initial = *maxT
+		initial = *maxB
 	}
 	js, err := jobserver.New(ipc.FifoPath(), initial)
 	if err != nil {
 		return err
 	}
 	defer js.Close()
+
+	sched := scheduler.New(initial, func(pool int) {
+		js.Resize(pool)
+	})
 
 	_ = os.Remove(ipc.SocketPath())
 	ln, err := net.Listen("unix", ipc.SocketPath())
@@ -78,24 +87,19 @@ func cmdDaemon(args []string) error {
 		mu       sync.Mutex
 		ctrl     *controller.Controller
 		lastSnap *sysmon.Snapshot
-		clients  = map[int]*ipc.ClientInfo{}
 	)
 	if *adaptive {
-		ctrl = controller.New(controller.Config{Min: *minT, Max: *maxT, DecreaseCooldown: 5 * time.Second, IncreaseEvery: 3 * time.Second})
+		ctrl = controller.New(controller.Config{Min: *minB, Max: *maxB, DecreaseCooldown: 5 * time.Second, IncreaseEvery: 3 * time.Second})
 	}
-	// Seed initial signals + QoS state before the first build attaches.
+	// Seed initial signals + QoS state before the first build arrives.
 	if snap, err := sysmon.Read(); err == nil {
 		lastSnap = &snap
 		qosPolicy.Eval(snap.UserIdle)
 	}
 
 	pw, err := procwatch.New(func(pid int) {
-		mu.Lock()
-		c, ok := clients[pid]
-		delete(clients, pid)
-		mu.Unlock()
-		if ok && !*quiet {
-			logf("client exit pid=%d cmd=%q dur=%v", pid, c.Cmd, time.Since(c.StartedAt).Round(time.Millisecond))
+		if c, ok := sched.Release(pid); ok && !*quiet {
+			logf("exit pid=%d cmd=%q slots=%d dur=%v", pid, c.Cmd, c.Reserved, time.Since(c.StartedAt).Round(time.Millisecond))
 		}
 	})
 	if err != nil {
@@ -103,18 +107,8 @@ func cmdDaemon(args []string) error {
 	}
 	defer pw.Close()
 
-	// applyQoSToAll applies bg to every active client tree that has not opted out.
 	applyQoSToAll := func(bg bool) (roots, procs int) {
-		mu.Lock()
-		var pids []int
-		for p, c := range clients {
-			if c.ForceFG {
-				continue
-			}
-			pids = append(pids, p)
-			c.BG = bg
-		}
-		mu.Unlock()
+		pids := sched.SetBG(0, bg)
 		for _, p := range pids {
 			n, _ := qos.SetTreeBackground(p, bg)
 			procs += n
@@ -125,9 +119,136 @@ func cmdDaemon(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	logf("daemon up: pool=%d adaptive=%v qos=%s(bg=%v)", initial, *adaptive, qosPolicy.Mode(), qosPolicy.BG())
+	logf("daemon up: budget=%d adaptive=%v qos=%s(bg=%v)", initial, *adaptive, qosPolicy.Mode(), qosPolicy.BG())
 	logf("  MAKEFLAGS=\" -j %s\"", js.Auth())
 	logf("  socket=%s", ipc.SocketPath())
+
+	buildStats := func() ipc.Response {
+		sSnap := sched.Snapshot()
+		mu.Lock()
+		sig := lastSnap
+		qMode := string(qosPolicy.Mode())
+		qBG := qosPolicy.BG()
+		mu.Unlock()
+
+		resp := ipc.Response{
+			OK:       true,
+			Budget:   sSnap.Budget,
+			Used:     sSnap.Used,
+			Pool:     js.Stats(),
+			Adaptive: *adaptive,
+			QoSMode:  qMode,
+			QoSBG:    qBG,
+			Clients:  len(sSnap.Active),
+			Queued:   len(sSnap.Queued),
+			Signals:  sig,
+		}
+		for _, c := range sSnap.Active {
+			resp.ActiveClients = append(resp.ActiveClients, ipc.ClientInfo{
+				PID:       c.PID,
+				Cmd:       c.Cmd,
+				Workdir:   c.Workdir,
+				Mode:      c.Mode,
+				Reserved:  c.Reserved,
+				ForceFG:   c.ForceFG,
+				BG:        c.BG,
+				StartedAt: c.StartedAt,
+			})
+		}
+		for _, q := range sSnap.Queued {
+			resp.QueuedClients = append(resp.QueuedClients, ipc.QueuedClient{
+				PID:        q.PID,
+				Cmd:        q.Cmd,
+				Workdir:    q.Workdir,
+				Pos:        q.Pos,
+				EnqueuedAt: q.EnqueuedAt,
+			})
+		}
+		return resp
+	}
+
+	handleAcquire := func(conn net.Conn, br *bufio.Reader, req ipc.Request) {
+		// Clear initial read deadline: queued builds may wait arbitrarily long.
+		_ = conn.SetDeadline(time.Time{})
+		enc := json.NewEncoder(conn)
+
+		if req.PID <= 0 {
+			_ = enc.Encode(ipc.AcquireEvent{OK: false, Error: "missing pid"})
+			return
+		}
+		if req.Mode == "" {
+			req.Mode = adapter.ModeCapped
+		}
+
+		// Cancel admission if the client disconnects (Ctrl-C) or daemon exits.
+		waitCtx, cancelWait := context.WithCancel(ctx)
+		defer cancelWait()
+		go func() {
+			var b [1]byte
+			_, _ = br.Read(b[:])
+			cancelWait()
+		}()
+
+		grant, err := sched.Acquire(waitCtx, scheduler.AcquireRequest{
+			PID:     req.PID,
+			Cmd:     req.Cmd,
+			Workdir: req.Workdir,
+			Mode:    req.Mode,
+			MaxJobs: req.MaxJobs,
+			ForceFG: req.ForceFG,
+		}, func(st scheduler.QueueStatus) {
+			_ = enc.Encode(ipc.AcquireEvent{
+				OK:      true,
+				Event:   "queued",
+				Pos:     st.Pos,
+				Ahead:   st.Ahead,
+				Active:  st.Active,
+				Queued:  st.Queued,
+				WaitSec: int(st.Waiting.Seconds()),
+			})
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				_ = enc.Encode(ipc.AcquireEvent{OK: false, Error: "daemon shutting down"})
+			}
+			return
+		}
+
+		// Register NOTE_EXIT before replying granted. Since sched.Acquire
+		// already inserted req.PID into active, any exit after Watch is
+		// guaranteed to release the slot cleanly.
+		if err := pw.Watch(req.PID); err != nil {
+			sched.Release(req.PID)
+			if !errors.Is(err, unix.ESRCH) {
+				logf("acquire watch pid=%d failed: %v", req.PID, err)
+			}
+			return
+		}
+
+		mu.Lock()
+		wantBG := !req.ForceFG && qosPolicy.BG()
+		mu.Unlock()
+		if wantBG {
+			sched.SetBG(req.PID, true)
+			// External BG (TASK_POLICY_EXTERNAL): inherited by children and
+			// reversible later when the user goes idle.
+			if err := qos.SetBackground(req.PID, true); err != nil {
+				logf("acquire pid=%d bg failed: %v", req.PID, err)
+			}
+		}
+
+		if !*quiet {
+			logf("grant pid=%d cmd=%q mode=%s slots=%d bg=%v", req.PID, req.Cmd, req.Mode, grant.Reserved, wantBG)
+		}
+		_ = enc.Encode(ipc.AcquireEvent{
+			OK:       true,
+			Event:    "granted",
+			FifoPath: js.Path(),
+			Jobs:     grant.Reserved,
+			BG:       wantBG,
+			Budget:   sched.Budget(),
+		})
+	}
 
 	go func() {
 		for {
@@ -138,86 +259,54 @@ func cmdDaemon(args []string) error {
 			go func() {
 				defer conn.Close()
 				_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-				line, err := bufio.NewReader(conn).ReadBytes('\n')
+				br := bufio.NewReader(conn)
+				line, err := br.ReadBytes('\n')
 				if err != nil {
 					return
 				}
 				var req ipc.Request
-				resp := ipc.Response{OK: true, Adaptive: *adaptive}
 				if err := json.Unmarshal(line, &req); err != nil {
-					resp = ipc.Response{Error: err.Error()}
-				} else {
-					switch req.Op {
-					case "stats":
-					case "attach":
-						if req.PID > 0 {
-							mu.Lock()
-							wantBG := !req.ForceFG && qosPolicy.BG()
-							watchErr := pw.Watch(req.PID)
-							if watchErr == nil {
-								clients[req.PID] = &ipc.ClientInfo{
-									PID:       req.PID,
-									Cmd:       req.Cmd,
-									ForceFG:   req.ForceFG,
-									BG:        wantBG,
-									StartedAt: time.Now(),
-								}
-							}
-							mu.Unlock()
-							if watchErr != nil && !errors.Is(watchErr, unix.ESRCH) {
-								logf("attach watch pid=%d failed: %v", req.PID, watchErr)
-							}
-							if watchErr == nil && wantBG {
-								// Set BG externally from the daemon (TASK_POLICY_EXTERNAL),
-								// not from the shim itself (TASK_POLICY_INTERNAL), so it
-								// remains reversible while still inherited by children.
-								if err := qos.SetBackground(req.PID, true); err != nil {
-									logf("attach pid=%d bg failed: %v", req.PID, err)
-								}
-							}
-						}
-					case "qos":
-						m, err := qos.ParseMode(req.QoSMode)
-						if err != nil {
-							resp = ipc.Response{Error: err.Error()}
-						} else {
-							mu.Lock()
-							var lastIdle time.Duration
-							if lastSnap != nil {
-								lastIdle = lastSnap.UserIdle
-							}
-							bg, _, _ := qosPolicy.SetMode(m, lastIdle)
-							mu.Unlock()
-							roots, procs := applyQoSToAll(bg)
-							logf("qos mode=%s bg=%v applied to %d processes (%d roots)", m, bg, procs, roots)
-						}
-					case "resize":
-						if *adaptive {
-							resp = ipc.Response{Error: "pool is adaptive; restart without --adaptive to resize manually"}
-						} else {
-							js.Resize(req.N)
-							logf("resize -> %d (manual)", req.N)
-						}
-					default:
-						resp = ipc.Response{Error: "unknown op " + req.Op}
-					}
+					_ = json.NewEncoder(conn).Encode(ipc.Response{Error: err.Error()})
+					return
 				}
-				resp.Pool = js.Stats()
-				mu.Lock()
-				resp.Signals = lastSnap
-				resp.QoSMode = string(qosPolicy.Mode())
-				resp.QoSBG = qosPolicy.BG()
-				resp.Clients = len(clients)
-				if len(clients) > 0 {
-					resp.ActiveClients = make([]ipc.ClientInfo, 0, len(clients))
-					for _, c := range clients {
-						resp.ActiveClients = append(resp.ActiveClients, *c)
-					}
-					sort.Slice(resp.ActiveClients, func(i, j int) bool {
-						return resp.ActiveClients[i].StartedAt.Before(resp.ActiveClients[j].StartedAt)
-					})
+				if req.Op == "acquire" {
+					handleAcquire(conn, br, req)
+					return
 				}
-				mu.Unlock()
+
+				var opErr string
+				switch req.Op {
+				case "stats":
+				case "qos":
+					m, err := qos.ParseMode(req.QoSMode)
+					if err != nil {
+						opErr = err.Error()
+					} else {
+						mu.Lock()
+						var lastIdle time.Duration
+						if lastSnap != nil {
+							lastIdle = lastSnap.UserIdle
+						}
+						bg, _, _ := qosPolicy.SetMode(m, lastIdle)
+						mu.Unlock()
+						roots, procs := applyQoSToAll(bg)
+						logf("qos mode=%s bg=%v applied to %d processes (%d roots)", m, bg, procs, roots)
+					}
+				case "resize":
+					if *adaptive {
+						opErr = "budget is adaptive; restart without --adaptive to resize manually"
+					} else {
+						sched.SetBudget(req.N)
+						logf("budget -> %d (manual, fifo=%d)", sched.Budget(), sched.PoolBudget())
+					}
+				default:
+					opErr = "unknown op " + req.Op
+				}
+				resp := buildStats()
+				if opErr != "" {
+					resp.OK = false
+					resp.Error = opErr
+				}
 				_ = json.NewEncoder(conn).Encode(resp)
 			}()
 		}
@@ -241,7 +330,6 @@ func cmdDaemon(args []string) error {
 			lastSnap = &snap
 			bg, qosChanged, qosWhy := qosPolicy.Eval(snap.UserIdle)
 			qosMode := qosPolicy.Mode()
-			nClients := len(clients)
 			mu.Unlock()
 
 			if qosChanged {
@@ -251,14 +339,15 @@ func cmdDaemon(args []string) error {
 			if ctrl != nil {
 				target, why := ctrl.Step(now, controller.Signals{Mem: snap.MemPressure, Thermal: snap.Thermal})
 				if why != "" {
-					js.Resize(target)
-					logf("resize -> %d (%s)", target, why)
+					sched.SetBudget(target)
+					logf("budget -> %d (%s, fifo=%d)", target, why, sched.PoolBudget())
 				}
 			}
 			if !*quiet {
 				st := js.Stats()
-				logf("pool target=%d cap=%d in_use=%d avail=%d held=%d clients=%d | qos=%s(bg=%v) mem=%s free=%d%% swap=%dM thermal=%s idle=%.1fs",
-					st.Target, st.Capacity, st.InUse, st.Available, st.Held, nClients,
+				ss := sched.Snapshot()
+				logf("budget=%d used=%d fifo=%d/%d active=%d queued=%d | qos=%s(bg=%v) mem=%s free=%d%% swap=%dM thermal=%s idle=%.1fs",
+					ss.Budget, ss.Used, st.InUse, st.Capacity, len(ss.Active), len(ss.Queued),
 					qosMode, bg, snap.MemPressure, snap.MemFreePct, snap.SwapUsedMB, snap.Thermal, snap.UserIdle.Seconds())
 			}
 		}
