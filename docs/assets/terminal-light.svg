@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="332" viewBox="0 0 960 332" role="img" aria-label="baton status --watch 实时面板预览">
+  <defs>
+    <clipPath id="clip-term-l"><rect x="0.75" y="0.75" width="958.5" height="330.5" rx="14"/></clipPath>
+    <style>
+      .mono { font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+      @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+      .blink { animation: blink 1.1s infinite; }
+      .pulse { animation: pulse 2s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#clip-term-l)">
+    <rect width="960" height="332" fill="#ffffff"/>
+    <!-- Titlebar -->
+    <rect width="960" height="38" fill="#f3f5f8"/>
+    <line x1="0" y1="38" x2="960" y2="38" stroke="#d0d7de" stroke-width="1"/>
+    <circle cx="22" cy="19" r="5.5" fill="#ff5f56"/>
+    <circle cx="40" cy="19" r="5.5" fill="#ffbd2e"/>
+    <circle cx="58" cy="19" r="5.5" fill="#27c93f"/>
+    <text x="480" y="23" text-anchor="middle" class="mono" font-size="12" fill="#57606a">baton status --watch — Apple M2 (4P+4E)</text>
+
+    <rect x="844" y="9" width="96" height="20" rx="10" fill="#eefbf1" stroke="#b7ebc4"/>
+    <circle cx="858" cy="19" r="3.2" fill="#1a7f37" class="pulse"/>
+    <text x="868" y="23" class="mono" font-size="10.5" font-weight="600" fill="#1a7f37">LIVE WATCH</text>
+  </g>
+
+  <rect x="0.75" y="0.75" width="958.5" height="330.5" rx="14" fill="none" stroke="#d0d7de" stroke-width="1.2"/>
+
+  <!-- Line 1: Budget Bar -->
+  <text x="28" y="70" class="mono" font-size="13" font-weight="700" fill="#0071e3">Baton</text>
+  <rect x="86" y="59" width="124" height="12" rx="4" fill="#e2e8f0"/>
+  <rect x="86" y="59" width="124" height="12" rx="4" fill="#0071e3"/>
+  <text x="224" y="70" class="mono" font-size="12.5" fill="#1f2328">budget <tspan fill="#0071e3" font-weight="700">2/2</tspan> <tspan fill="#57606a">(adaptive)</tspan>   fifo <tspan fill="#1f2328">0/0</tspan>   qos</text>
+  <rect x="572" y="55" width="124" height="21" rx="6" fill="#eefbf1" stroke="#b7ebc4"/>
+  <text x="634" y="69" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#1a7f37">auto → E-cores</text>
+
+  <!-- Line 2: Host Telemetry -->
+  <text x="28" y="96" class="mono" font-size="12.5" fill="#57606a">Host   mem=<tspan fill="#1a7f37">normal</tspan> (free 53%, swap 958/2048M)   thermal=<tspan fill="#1a7f37">nominal</tspan>   idle=<tspan fill="#9a6700">1.4s</tspan>   load=2.05</text>
+
+  <line x1="28" y1="112" x2="932" y2="112" stroke="#e5e9ef" stroke-width="1"/>
+
+  <!-- Active Section -->
+  <text x="28" y="136" class="mono" font-size="12.5" font-weight="700" fill="#1a7f37">Active (2)</text>
+  <text x="28" y="158" class="mono" font-size="11.5" fill="#6e7681">PID      AGENT      MODE       SLOTS  QOS   AGE    REPO@BRANCH     COMMAND</text>
+
+  <!-- Active Row 1 -->
+  <rect x="24" y="166" width="912" height="24" rx="5" fill="#f6f8fa"/>
+  <text x="28" y="182" class="mono" font-size="12" fill="#57606a">49700</text>
+  <text x="92" y="182" class="mono" font-size="12" font-weight="600" fill="#8250df">claude</text>
+  <text x="169" y="182" class="mono" font-size="12" fill="#0969da">jobserver</text>
+  <text x="247" y="182" class="mono" font-size="12" fill="#1f2328">1</text>
+  <rect x="291" y="170" width="22" height="16" rx="4" fill="#eefbf1" stroke="#b7ebc4"/>
+  <text x="302" y="182" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#1a7f37">E</text>
+  <text x="333" y="182" class="mono" font-size="12" fill="#57606a">6.2s</text>
+  <text x="383" y="182" class="mono" font-size="12" fill="#9a6700">app@wt-auth</text>
+  <text x="495" y="182" class="mono" font-size="12" fill="#1f2328">cargo build</text>
+
+  <!-- Active Row 2 -->
+  <text x="28" y="208" class="mono" font-size="12" fill="#57606a">49699</text>
+  <text x="92" y="208" class="mono" font-size="12" font-weight="600" fill="#0284c7">codex</text>
+  <text x="169" y="208" class="mono" font-size="12" fill="#0969da">capped</text>
+  <text x="247" y="208" class="mono" font-size="12" fill="#1f2328">1</text>
+  <rect x="291" y="196" width="22" height="16" rx="4" fill="#eefbf1" stroke="#b7ebc4"/>
+  <text x="302" y="208" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#1a7f37">E</text>
+  <text x="333" y="208" class="mono" font-size="12" fill="#57606a">4.8s</text>
+  <text x="383" y="208" class="mono" font-size="12" fill="#9a6700">app@wt-api</text>
+  <text x="495" y="208" class="mono" font-size="12" fill="#1f2328">go test ./...</text>
+
+  <!-- Queued Section -->
+  <text x="28" y="242" class="mono" font-size="12.5" font-weight="700" fill="#9a6700">Queued (2)</text>
+  <text x="28" y="264" class="mono" font-size="11.5" fill="#6e7681">POS   PID      AGENT      PRIO   WAIT   REPO@BRANCH     COMMAND</text>
+
+  <!-- Queued Row 1 -->
+  <rect x="24" y="272" width="912" height="24" rx="5" fill="#edf6ff" stroke="#b6d8ff"/>
+  <text x="28" y="288" class="mono" font-size="12" font-weight="700" fill="#0071e3">#1</text>
+  <text x="71" y="288" class="mono" font-size="12" fill="#1f2328">49710</text>
+  <text x="135" y="288" class="mono" font-size="12" font-weight="700" fill="#0071e3">human</text>
+  <rect x="206" y="276" width="40" height="16" rx="4" fill="#0071e3"/>
+  <text x="226" y="288" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#ffffff">high</text>
+  <text x="256" y="288" class="mono" font-size="12" fill="#1f2328">0.4s</text>
+  <text x="306" y="288" class="mono" font-size="12" fill="#9a6700">app@main</text>
+  <text x="418" y="288" class="mono" font-size="12" fill="#1d1d1f">go test ./pkg/auth</text>
+  <text x="924" y="288" text-anchor="end" class="mono" font-size="11" fill="#0071e3">← 人类优先插队</text>
+
+  <!-- Queued Row 2 -->
+  <text x="28" y="314" class="mono" font-size="12" fill="#57606a">#2</text>
+  <text x="71" y="314" class="mono" font-size="12" fill="#57606a">49703</text>
+  <text x="135" y="314" class="mono" font-size="12" fill="#1f2328">cursor</text>
+  <text x="212" y="314" class="mono" font-size="12" fill="#57606a">norm</text>
+  <text x="256" y="314" class="mono" font-size="12" fill="#57606a">1.3s</text>
+  <text x="306" y="314" class="mono" font-size="12" fill="#57606a">app@wt-web</text>
+  <text x="418" y="314" class="mono" font-size="12" fill="#1f2328">gmake -j16</text>
+  <rect x="502" y="303" width="7" height="13" fill="#0071e3" class="blink"/>
+</svg>
